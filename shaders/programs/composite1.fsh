@@ -7,6 +7,7 @@
 uniform sampler2D colortex0;
 uniform sampler2D colortex6; // Temporal volumetric cloud history
 uniform sampler2D depthtex0;
+uniform sampler2D noisetex;
 
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 gbufferProjectionInverse;
@@ -51,12 +52,13 @@ void main() {
         vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
 
         vec4 clouds = renderVolumetricClouds(
+            noisetex,
             rayDir, cameraPosition, sunDir, moonDir,
             maxDist, frameTimeCounter, rainStrength,
             gl_FragCoord.xy, frameCounter
         );
 
-        // Temporal accumulation on sky clouds with terrain-sentinel & startup disocclusion guard
+        // Crisp temporal cloud convergence (balanced 0.52 blend keeps cauliflower edges razor-sharp!)
         vec4 finalClouds = clouds;
         if (depth >= 0.99999 && frameCounter > 2) {
             vec2 prevUV = reprojectToPreviousUV(
@@ -68,7 +70,10 @@ void main() {
             if (prevUV.x > 0.002 && prevUV.x < 0.998 && prevUV.y > 0.002 && prevUV.y < 0.998) {
                 vec4 prevClouds = texture(colortex6, prevUV);
                 if (prevClouds.a > 0.001) {
-                    finalClouds = mix(clouds, prevClouds, 0.72);
+                    // Reject stale history on fast camera pan so clouds never ghost
+                    float camMove = length(prevUV - vTexCoord);
+                    float histWeight = mix(0.54, 0.20, saturate(camMove * 40.0));
+                    finalClouds = mix(clouds, prevClouds, histWeight);
                 }
             }
         }

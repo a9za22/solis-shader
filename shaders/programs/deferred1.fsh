@@ -23,6 +23,7 @@ uniform sampler2D depthtex0;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowtex1;
 uniform sampler2D shadowcolor0;
+uniform sampler2D noisetex;
 
 uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;
@@ -151,7 +152,7 @@ void main() {
                 shadowModelView, shadowProjection,
                 gl_FragCoord.xy, frameCounter, sssMask
             );
-            float cloudShad = evaluateCloudShadow(worldPos, shadDir, frameTimeCounter, rainStrength);
+            float cloudShad = evaluateCloudShadow(noisetex, worldPos, shadDir, frameTimeCounter, rainStrength);
             shadowVis *= cloudShad;
         }
 
