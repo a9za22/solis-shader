@@ -87,8 +87,8 @@ void main() {
             vec3 sunDir  = safeNormalize(mat3(gbufferModelViewInverse) * sunPosition);
             vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
             vec3 skyEnv  = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, true);
-            vec3 nightIndoorFloor = vec3(0.035, 0.048, 0.078) * (0.4 + 0.6 * saturate(R.y * 0.5 + 0.5));
-            vec3 envRefl = max(skyEnv * (0.18 + 0.82 * pow2(skyLight)), nightIndoorFloor);
+            vec3 nightIndoorFloor = vec3(0.055, 0.075, 0.120) * (0.35 + 0.65 * saturate(R.y * 0.5 + 0.5));
+            vec3 envRefl = max(skyEnv * (0.22 + 0.78 * pow2(skyLight)), nightIndoorFloor);
             // Blocklight specular sheen on glossy armor/metals indoors or at night
             float blockL = col4.r;
             if (blockL > 0.05) {
