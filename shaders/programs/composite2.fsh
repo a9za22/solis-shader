@@ -15,6 +15,7 @@ uniform vec3 cameraPosition;
 uniform vec3 previousCameraPosition;
 uniform float viewWidth;
 uniform float viewHeight;
+uniform int frameCounter;
 
 in vec2 vTexCoord;
 
@@ -30,7 +31,8 @@ void main() {
         gbufferProjectionInverse, gbufferModelViewInverse,
         gbufferPreviousModelView, gbufferPreviousProjection,
         cameraPosition, previousCameraPosition,
-        entityHandFlag
+        entityHandFlag,
+        frameCounter
     );
 
     vec4 outVal = vec4(max(resolved, vec3(0.0)), 1.0);

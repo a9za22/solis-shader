@@ -28,7 +28,7 @@ $cb = [WinCap+EnumWindowsProc]{
         $sb = New-Object System.Text.StringBuilder 256
         [WinCap]::GetWindowText($h, $sb, 256) | Out-Null
         $t = $sb.ToString()
-        if ($t -match "Minecraft|XPlus|PerioTable") {
+        if (($t -match "XPlus|PerioTable|Fabric Loader|Minecraft\s+\d") -and ($t -notmatch "Antigravity|工作区")) {
             $script:found = $h
             $script:foundTitle = $t
             return $false

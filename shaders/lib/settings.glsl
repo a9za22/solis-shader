@@ -60,7 +60,7 @@ const float sunPathRotation = -32.0; // [-45.0 -32.0 -20.0 0.0 32.0]
 #define BLOOM_STRENGTH 1.0 // [0.5 1.0 1.5]
 #define AUTO_EXPOSURE 1 // [0 1]
 #define EXPOSURE_BIAS 1.0 // [0.75 0.9 1.0 1.15 1.3]
-#define SHARPEN_STRENGTH 0.35 // [0.0 0.35 0.7]
+#define SHARPEN_STRENGTH 0.7 // [0.0 0.35 0.7]
 #define VIGNETTE_STRENGTH 0.25 // [0.0 0.25 0.55]
 
 // --- Fixed Pipeline Constants ---

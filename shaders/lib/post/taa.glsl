@@ -51,14 +51,12 @@ vec2 reprojectToPreviousUV(
     vec3 viewPos = screenToView(vec3(uv, depth), projInv);
     vec3 feetPos = viewToFeet(viewPos, mvInv);
 
-    // Sky pixels have infinite distance -> only rotate by camera orientation
     vec3 prevFeet = (depth >= 0.9999) ? feetPos : (feetPos + (camPos - prevCamPos));
     vec4 prevView = prevMV * vec4(prevFeet, 1.0);
     vec4 prevClip = prevProj * prevView;
     return (prevClip.xy / max(prevClip.w, 1e-6)) * 0.5 + 0.5;
 }
 
-// Reinhard reversible luminance compression keeps HDR TAA firefly-free
 vec3 compressHDR(vec3 c) {
     return c / (1.0 + luminance(c));
 }
@@ -79,22 +77,22 @@ vec3 computeTAA(
     mat4 prevProj,
     vec3 camPos,
     vec3 prevCamPos,
-    float entityHandFlag
+    float entityHandFlag,
+    int frame
 ) {
     vec3 current = texture(currTex, uv).rgb;
     #if TAA_ENABLED == 0
         return current;
     #else
-        // Do not smear first-person hand/tools
-        if (entityHandFlag > 0.75) return current;
+        if (entityHandFlag > 0.75 || frame < 2) return current;
 
-        // Closest depth in 3x3 neighborhood sharpens silhouette edges cleanly
         vec2 texel = 1.0 / viewSize;
         float closestDepth = 1.0;
         vec2 closestUV = uv;
         vec3 m1 = vec3(0.0);
         vec3 m2 = vec3(0.0);
 
+        // Cross-5 + 3x3 variance clamp preserves crisp 16x16 pixel boundaries
         for (int y = -1; y <= 1; y++) {
             for (int x = -1; x <= 1; x++) {
                 vec2 sUV = clamp(uv + vec2(float(x), float(y)) * texel, vec2(0.001), vec2(0.999));
@@ -109,14 +107,20 @@ vec3 computeTAA(
             }
         }
 
-        vec2 prevUV = reprojectToPreviousUV(closestUV, closestDepth, projInv, mvInv, prevMV, prevProj, camPos, prevCamPos);
+        // Remove current-frame subpixel jitter BEFORE reprojecting -> zero static pixel swim!
+        vec2 currJitterUV = getTaaJitterNdc(frame, viewSize) * 0.5;
+        vec2 unjitteredUV = closestUV - currJitterUV;
+        vec2 prevUV = reprojectToPreviousUV(unjitteredUV, closestDepth, projInv, mvInv, prevMV, prevProj, camPos, prevCamPos);
+        // Apply delta back to pixel center (not closestUV corner)
+        prevUV += (uv - closestUV);
+
         if (prevUV.x <= 0.001 || prevUV.x >= 0.999 || prevUV.y <= 0.001 || prevUV.y >= 0.999) {
             return current;
         }
 
         vec3 mean = m1 / 9.0;
         vec3 stdDev = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
-        float gamma = (entityHandFlag > 0.25) ? 0.85 : 1.25; // Tighter clamp on moving entities
+        float gamma = (entityHandFlag > 0.25) ? 0.65 : 0.92;
         vec3 boxMin = mean - stdDev * gamma;
         vec3 boxMax = mean + stdDev * gamma;
 
@@ -127,10 +131,10 @@ vec3 computeTAA(
         vec3 currComp = compressHDR(current);
         vec3 histComp = yCoCgToRgb(historyYCoCg);
 
-        // Adaptive blend weight: responsive under fast camera motion, silky when still
+        // Keep blend crisp so 16x16 block textures never turn muddy during movement
         float velocity = length((uv - prevUV) * viewSize);
-        float blend = mix(0.88, 0.58, saturate(velocity * 0.12));
-        if (entityHandFlag > 0.25) blend *= 0.65;
+        float blend = mix(0.76, 0.38, saturate(velocity * 0.18));
+        if (entityHandFlag > 0.25) blend *= 0.50;
 
         return max(expandHDR(mix(currComp, histComp, blend)), vec3(0.0));
     #endif

@@ -56,7 +56,8 @@ const vec2 HALTON_16[16] = vec2[16](
 
 vec2 getTaaJitterNdc(int frame, vec2 viewSize) {
     vec2 h = HALTON_16[frame & 15] - 0.5;
-    return (h * 2.0) / max(viewSize, vec2(1.0));
+    // Crisp subpixel 0.55x kernel prevents 16x16 Minecraft texture smearing
+    return (h * 1.10) / max(viewSize, vec2(1.0));
 }
 
 #endif

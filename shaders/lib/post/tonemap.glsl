@@ -90,7 +90,7 @@ vec3 applySolisColorGrade(vec3 hdrColor, float exposure) {
     #endif
 }
 
-// Contrast-Adaptive Sharpening (CAS-inspired) to keep 16x block textures razor crisp after TAA
+// AMD FidelityFX CAS-inspired Contrast-Adaptive Sharpening for razor-sharp 16x textures
 vec3 applyMicroSharpen(sampler2D tex, vec2 uv, vec2 texel, vec3 center, float strength) {
     if (strength <= 0.001) return center;
     vec3 n = texture(tex, clamp(uv + vec2(0.0,  texel.y), vec2(0.001), vec2(0.999))).rgb;
@@ -98,12 +98,19 @@ vec3 applyMicroSharpen(sampler2D tex, vec2 uv, vec2 texel, vec3 center, float st
     vec3 e = texture(tex, clamp(uv + vec2( texel.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
     vec3 w = texture(tex, clamp(uv + vec2(-texel.x, 0.0), vec2(0.001), vec2(0.999))).rgb;
 
+    vec3 mn = min(center, min(min(n, s), min(e, w)));
+    vec3 mx = max(center, max(max(n, s), max(e, w)));
+
+    // Local contrast weight (stronger sharpening on crisp edges, gentle on flat sky)
+    vec3 amp = saturate(min(mn, max(vec3(1.0) - mx, vec3(0.0))) / max(mx, vec3(1e-4)));
+    amp = sqrt(amp);
+    vec3 weight = amp * (-0.18 * strength);
+
+    vec3 sharpened = (center + (n + s + e + w) * weight) / max(vec3(1.0) + 4.0 * weight, vec3(0.25));
+    // Also add subtle high-frequency unsharp mask clamped to neighborhood bounds (zero halo)
     vec3 avg = 0.25 * (n + s + e + w);
-    vec3 detail = center - avg;
-    float lumaC = luminance(center);
-    vec3 maxDelta = vec3(max(0.08, lumaC * 0.42));
-    detail = clamp(detail, -maxDelta, maxDelta);
-    return max(center + detail * (strength * 1.45), vec3(0.0));
+    vec3 crisp = sharpened + (center - avg) * (0.45 * strength);
+    return clamp(crisp, mn * 0.92, mx * 1.08);
 }
 
 #endif
