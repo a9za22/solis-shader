@@ -1,0 +1,71 @@
+#include "/lib/settings.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/materials/block_ids.glsl"
+#include "/lib/materials/pbr.glsl"
+#include "/lib/materials/pom.glsl"
+
+uniform sampler2D gtexture;
+uniform sampler2D normals;
+uniform sampler2D specular;
+uniform mat4 gbufferModelViewInverse;
+uniform ivec2 atlasSize;
+uniform float alphaTestRef;
+
+in vec2 vTexCoord;
+in vec2 vMidTexCoord;
+in vec2 vTileHalfSize;
+in vec2 vLmCoord;
+in vec4 vColor;
+in vec3 vViewPos;
+in mat3 vTBNWorld;
+flat in int vMatId;
+
+/* RENDERTARGETS: 1,2,3,4 */
+layout(location = 0) out vec4 outAlbedoAO;
+layout(location = 1) out vec4 outNormals;
+layout(location = 2) out vec4 outPBR;
+layout(location = 3) out vec4 outMeta;
+
+void main() {
+    vec2 uv = vTexCoord;
+    float pomShadow = 1.0;
+
+    // View direction in tangent space for LabPBR POM
+    vec3 viewDirWorld = safeNormalize(mat3(gbufferModelViewInverse) * (-vViewPos));
+    vec3 viewDirTS = safeNormalize(transpose(vTBNWorld) * viewDirWorld);
+    float viewDist = length(vViewPos);
+
+    if (!isFoliageMat(vMatId)) {
+        uv = applyLabPBRParallax(normals, vTexCoord, vMidTexCoord, vTileHalfSize, viewDirTS, viewDist, pomShadow);
+    }
+
+    vec4 texCol = texture(gtexture, uv);
+    float cutoff = max(alphaTestRef, 0.1);
+    if (texCol.a < cutoff) discard;
+
+    // With separateAo=true: vColor.rgb is biome/vertex tint, vColor.a is vanilla AO
+    vec3 albedoSrgb = texCol.rgb * vColor.rgb;
+    vec3 albedoLin  = srgbToLinear(albedoSrgb);
+    float vanillaAO = saturate(vColor.a) * pomShadow;
+
+    vec4 normalSample = texture(normals, uv);
+    vec4 specSample   = texture(specular, uv);
+
+    vec2 atlasSz = vec2(max(atlasSize.x, 256), max(atlasSize.y, 256));
+    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz);
+
+    vec3 geoNormalWorld = safeNormalize(vTBNWorld[2]);
+    vec3 perturbedWorld = safeNormalize(vTBNWorld * mat.tangentNormal);
+
+    // Grass / foliage planes use softened upward normal blend for lush natural sunlight
+    if (vMatId == MAT_GRASS_PLANT) {
+        geoNormalWorld = safeNormalize(mix(geoNormalWorld, vec3(0.0, 1.0, 0.0), 0.72));
+        perturbedWorld = safeNormalize(mix(perturbedWorld, vec3(0.0, 1.0, 0.0), 0.65));
+    }
+
+    outAlbedoAO = vec4(saturate(albedoSrgb), vanillaAO * mat.ao);
+    outNormals  = packNormals(perturbedWorld, geoNormalWorld);
+    outPBR      = vec4(mat.smoothness, mat.f0, mat.porosityOrSSS, mat.emission);
+    outMeta     = vec4(vLmCoord.x, vLmCoord.y, encodeMatId(vMatId), 0.0);
+}

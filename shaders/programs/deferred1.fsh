@@ -1,0 +1,176 @@
+#include "/lib/settings.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/common/encoding.glsl"
+#include "/lib/common/space.glsl"
+#include "/lib/materials/block_ids.glsl"
+#include "/lib/atmosphere/sky_overworld.glsl"
+#include "/lib/atmosphere/clouds.glsl"
+#include "/lib/atmosphere/nether_env.glsl"
+#include "/lib/atmosphere/end_sky.glsl"
+#include "/lib/lighting/shadows.glsl"
+#include "/lib/lighting/brdf.glsl"
+#include "/lib/lighting/ao.glsl"
+#include "/lib/lighting/ssr.glsl"
+
+uniform sampler2D colortex0;
+uniform sampler2D colortex1;
+uniform sampler2D colortex2;
+uniform sampler2D colortex3;
+uniform sampler2D colortex4;
+uniform sampler2D depthtex0;
+
+uniform sampler2D shadowtex0;
+uniform sampler2D shadowtex1;
+uniform sampler2D shadowcolor0;
+
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+uniform mat4 gbufferProjection;
+uniform mat4 gbufferProjectionInverse;
+uniform mat4 shadowModelView;
+uniform mat4 shadowProjection;
+
+uniform vec3 cameraPosition;
+uniform vec3 sunPosition;
+uniform vec3 moonPosition;
+uniform vec3 shadowLightPosition;
+uniform vec3 fogColor;
+uniform float rainStrength;
+uniform float wetness;
+uniform float frameTimeCounter;
+uniform float nightVision;
+uniform int frameCounter;
+uniform int heldBlockLightValue;
+uniform int heldBlockLightValue2;
+
+in vec2 vTexCoord;
+
+/* RENDERTARGETS: 0,2,3 */
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outNormals;
+layout(location = 2) out vec4 outPBR;
+
+void main() {
+    float depth = texture(depthtex0, vTexCoord).r;
+    vec4 col2 = texture(colortex2, vTexCoord);
+    vec4 col3 = texture(colortex3, vTexCoord);
+
+    if (depth >= 0.99999) {
+        outColor   = texture(colortex0, vTexCoord);
+        outNormals = col2;
+        outPBR     = col3;
+        return;
+    }
+
+    vec4 col1 = texture(colortex1, vTexCoord);
+    vec4 col4 = texture(colortex4, vTexCoord);
+
+    vec3 albedo     = srgbToLinear(col1.rgb);
+    float vanillaAO = saturate(col1.a);
+    vec3 N          = unpackPerturbedNormal(col2);
+    vec3 geoN       = unpackGeoNormal(col2);
+
+    float smoothness    = col3.r;
+    float labF0         = col3.g;
+    float porosityOrSSS = col3.b;
+    float emission      = col3.a;
+
+    float blockLight = col4.r;
+    float skyLight   = col4.g;
+    int   matId      = decodeMatId(col4.b);
+    float handFlag   = col4.a;
+
+    vec3 viewPos  = screenToView(vec3(vTexCoord, depth), gbufferProjectionInverse);
+    vec3 feetPos  = viewToFeet(viewPos, gbufferModelViewInverse);
+    vec3 worldPos = feetPos + cameraPosition;
+    vec3 V        = safeNormalize(-feetPos);
+
+    // Rain wetness & dynamic puddles (Overworld outdoor top faces only)
+    #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
+        if (handFlag < 0.75 && !isFoliageMat(matId)) {
+            applyRainPuddles(worldPos, geoN, skyLight, wetness, rainStrength, frameTimeCounter, albedo, N, smoothness);
+        }
+    #endif
+
+    // Screen-Space Ground-Truth AO (GTAO) combined cleanly with vanilla AO
+    vec3 viewNormal = safeNormalize(mat3(gbufferModelView) * N);
+    float gtao = (handFlag > 0.75) ? 1.0 : computeGTAO(depthtex0, vTexCoord, viewPos, viewNormal, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter);
+    float totalAO = saturate(mix(0.45, 1.0, vanillaAO) * gtao);
+
+    vec3 lit = vec3(0.0);
+
+    // Cave / unlit dark floor calibrated by MIN_CAVE_LIGHT & COLOR_STYLE
+    float caveBase = 0.014;
+    #if MIN_CAVE_LIGHT == 0
+        caveBase = 0.004;
+    #elif MIN_CAVE_LIGHT == 2
+        caveBase = 0.032;
+    #endif
+    #if COLOR_STYLE == 2
+        caveBase *= 0.45;
+    #elif COLOR_STYLE == 0
+        caveBase *= 1.25;
+    #endif
+    caveBase += nightVision * 0.25;
+
+    #if defined(DIMENSION_NETHER)
+        // Biome-adaptive volcanic Nether lighting
+        vec3 netherAmb = getNetherAmbientLighting(N, fogColor);
+        lit += albedo * netherAmb * totalAO;
+        lit += evaluateBlockLight(blockLight, albedo, matId, emission);
+        lit += evaluateHandheldLight(feetPos, N, albedo, heldBlockLightValue, heldBlockLightValue2);
+
+    #elif defined(DIMENSION_END)
+        // Cosmic End Island lighting (Black Hole key direction + nebula ambient)
+        vec3 endKeyDir = getEndKeyLightDir();
+        vec3 endAmb = getEndAmbientLighting(N);
+        lit += albedo * endAmb * totalAO;
+        // Crisp specular glint on End Stone / Obsidian / Metals from the accretion disk
+        lit += evaluateDirectLighting(albedo, N, V, endKeyDir, vec3(0.82, 0.62, 1.18), vec3(1.0), smoothness, labF0, porosityOrSSS, matId);
+        lit += evaluateBlockLight(blockLight, albedo, matId, emission);
+        lit += evaluateHandheldLight(feetPos, N, albedo, heldBlockLightValue, heldBlockLightValue2);
+
+    #else
+        // Full Physical Overworld Lighting (Sun/Moon + PCSS Shadows + Cloud Shadows + BRDF + SSS)
+        vec3 sunDir   = safeNormalize(mat3(gbufferModelViewInverse) * sunPosition);
+        vec3 moonDir  = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
+        vec3 shadDir  = safeNormalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
+        bool isDay    = sunDir.y >= 0.0;
+        vec3 L        = shadDir;
+        float flipFade = smoothstep(0.0, 0.055, abs(sunDir.y));
+        vec3 lightRad = (isDay ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength)) * flipFade;
+
+        float sssMask = (isFoliageMat(matId) || porosityOrSSS > 0.28) ? 1.0 : 0.0;
+        vec3 shadowVis = vec3(1.0);
+        if (handFlag < 0.75) {
+            shadowVis = computeShadow(
+                shadowtex0, shadowtex1, shadowcolor0,
+                feetPos, geoN, shadDir,
+                shadowModelView, shadowProjection,
+                gl_FragCoord.xy, frameCounter, sssMask
+            );
+            float cloudShad = evaluateCloudShadow(worldPos, shadDir, frameTimeCounter, rainStrength);
+            shadowVis *= cloudShad;
+        }
+
+        // Direct sunlit/moonlit Cook-Torrance PBR + Foliage/Snow SSS
+        lit += evaluateDirectLighting(albedo, N, V, L, lightRad, shadowVis, smoothness, labF0, porosityOrSSS, matId);
+
+        // Hemispheric sky ambient modulated by skylight & GTAO
+        vec3 skyAmb = getSkyAmbient(N, sunDir, rainStrength);
+        float skyMask = pow(saturate(skyLight), 1.65);
+        lit += albedo * skyAmb * (skyMask * totalAO * 0.85);
+
+        // Cave / night minimum readable bounce + Night Vision
+        lit += albedo * vec3(caveBase) * totalAO;
+
+        // Multi-temperature Blocklight + Self-Emission + Handheld Dynamic Light
+        lit += evaluateBlockLight(blockLight, albedo, matId, emission);
+        lit += evaluateHandheldLight(feetPos, N, albedo, heldBlockLightValue, heldBlockLightValue2);
+    #endif
+
+    outColor   = vec4(max(lit, vec3(0.0)), 1.0);
+    // Write updated puddle-perturbed normal & smoothness back for deferred2 SSR
+    outNormals = packNormals(N, geoN);
+    outPBR     = vec4(smoothness, labF0, porosityOrSSS, emission);
+}

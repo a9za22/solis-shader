@@ -1,0 +1,273 @@
+# SolisShader English Localization (en_US)
+
+profile.LOW=Low (Fast)
+profile.MEDIUM=Medium (Balanced)
+profile.HIGH=High (Photorealistic · Recommended)
+profile.ULTRA=Ultra (Cinematic Max)
+profile.comment=Quickly switch overall rendering quality preset (High or Ultra recommended on RTX 4070).
+
+screen.LIGHTING_SCREEN=Lighting & Shadows
+screen.LIGHTING_SCREEN.comment=Shadow resolution, PCSS soft shadows, GTAO, SSR reflections, and SSGI global illumination.
+screen.ATMOSPHERE_SCREEN=Atmosphere & Volumetrics
+screen.ATMOSPHERE_SCREEN.comment=Multi-layer temporal volumetric clouds, cloud shadows, volumetric godrays, and aerial fog.
+screen.WATER_SCREEN=Water & Rain Puddles
+screen.WATER_SCREEN.comment=Wave normals, caustics, water clarity, SSR water reflections, and dynamic rain puddles.
+screen.MATERIAL_SCREEN=Materials & Dual-Track PBR
+screen.MATERIAL_SCREEN.comment=LabPBR 1.3 support, procedural vanilla Auto-PBR, POM parallax, and waving foliage.
+screen.DIMENSION_SCREEN=Nether & End Dimensions
+screen.DIMENSION_SCREEN.comment=Biome-adaptive Nether atmosphere, lava bloom, and End gravitational black hole nebula.
+screen.POST_SCREEN=Post-Processing & Color Grading
+screen.POST_SCREEN.comment=4 cinematic color styles, TAA anti-aliasing, physical Bloom, auto-exposure, and sharpening.
+
+# --- Color Style ---
+option.COLOR_STYLE=Color Grading Style
+option.COLOR_STYLE.comment=Switch the overall cinematic color grade and shadow contrast mood.
+value.COLOR_STYLE.0=Sunlit Natural (Default)
+value.COLOR_STYLE.1=Balanced Filmic (AgX)
+value.COLOR_STYLE.2=Hardcore Dark Filmic
+value.COLOR_STYLE.3=Nordic Cold Cinema
+
+# --- Lighting & Shadows ---
+option.shadowMapResolution=Shadow Map Resolution
+option.shadowMapResolution.comment=Shadow sharpness; higher values look crisper at higher GPU cost.
+value.shadowMapResolution.1024=1024 (Low)
+value.shadowMapResolution.1536=1536 (Medium-Low)
+value.shadowMapResolution.2048=2048 (Recommended)
+value.shadowMapResolution.3072=3072 (Very High)
+value.shadowMapResolution.4096=4096 (Extreme)
+
+option.shadowDistance=Shadow Distance
+option.shadowDistance.comment=Maximum real-time shadow radius in blocks.
+value.shadowDistance.96.0=96 blocks
+value.shadowDistance.128.0=128 blocks
+value.shadowDistance.160.0=160 blocks (Recommended)
+value.shadowDistance.192.0=192 blocks
+value.shadowDistance.256.0=256 blocks
+
+option.SHADOW_QUALITY=Shadow Softening Algorithm
+option.SHADOW_QUALITY.comment=Controls PCF / Poisson / PCSS variable penumbra shadow quality.
+value.SHADOW_QUALITY.0=Fast PCF (Low)
+value.SHADOW_QUALITY.1=Poisson Soft (Medium)
+value.SHADOW_QUALITY.2=PCSS Variable Penumbra (High)
+value.SHADOW_QUALITY.3=High-Sample PCSS (Ultra)
+
+option.COLORED_SHADOWS=Colored Translucent Shadows
+option.COLORED_SHADOWS.comment=Sunlight passing through stained glass or water projects tinted shadows.
+value.COLORED_SHADOWS.0=Off
+value.COLORED_SHADOWS.1=On
+
+option.GTAO_ENABLED=GTAO Ambient Occlusion
+option.GTAO_ENABLED.comment=Ground-Truth Horizon-based Ambient Occlusion for crisp contact shadows.
+value.GTAO_ENABLED.0=Off
+value.GTAO_ENABLED.1=On
+
+option.SSR_ENABLED=Opaque Surface Reflections (SSR)
+option.SSR_ENABLED.comment=Real-time screen-space reflections on metals, polished stone, and rain puddles.
+value.SSR_ENABLED.0=Off
+value.SSR_ENABLED.1=On
+
+option.SSGI_ENABLED=SSGI Global Illumination
+option.SSGI_ENABLED.comment=Single-bounce screen-space diffuse global illumination for natural color bleeding.
+value.SSGI_ENABLED.0=Off
+value.SSGI_ENABLED.1=Standard (High)
+value.SSGI_ENABLED.2=High Sample (Ultra)
+
+option.HANDHELD_LIGHT=Dynamic Handheld Light
+option.HANDHELD_LIGHT.comment=Holding torches, lanterns, or glowstone dynamically illuminates nearby terrain.
+value.HANDHELD_LIGHT.0=Off
+value.HANDHELD_LIGHT.1=On
+
+option.BLOCKLIGHT_TEMP_ENABLED=Per-Block Light Color Temp
+option.BLOCKLIGHT_TEMP_ENABLED.comment=Differentiates warm torches, cyan soul fire, aqua sea lanterns, redstone, and end rods.
+value.BLOCKLIGHT_TEMP_ENABLED.0=Off (Uniform Warm)
+value.BLOCKLIGHT_TEMP_ENABLED.1=On (Multi-Temp)
+
+option.MIN_CAVE_LIGHT=Cave / Night Ambient Floor
+option.MIN_CAVE_LIGHT.comment=Adjusts minimum visibility in unlit caves and nights.
+value.MIN_CAVE_LIGHT.0=True Dark
+value.MIN_CAVE_LIGHT.1=Balanced (Default)
+value.MIN_CAVE_LIGHT.2=Bright & Clear
+
+# --- Atmosphere & Volumetrics ---
+option.VOLUMETRIC_CLOUDS=Volumetric Cloud Layers
+option.VOLUMETRIC_CLOUDS.comment=Selects physical volumetric cloud layer complexity.
+value.VOLUMETRIC_CLOUDS.0=Off
+value.VOLUMETRIC_CLOUDS.1=Single-Layer Cumulus
+value.VOLUMETRIC_CLOUDS.2=Cumulus + High Cirrus
+
+option.CLOUD_QUALITY=Volumetric Cloud Precision
+option.CLOUD_QUALITY.comment=Increases raymarch step count and detail with temporal reprojection.
+value.CLOUD_QUALITY.0=Fast (Low)
+value.CLOUD_QUALITY.1=Standard (Medium)
+value.CLOUD_QUALITY.2=Detailed (High)
+value.CLOUD_QUALITY.3=Cinematic (Ultra)
+
+option.CLOUD_SHADOWS=Ground Cloud Shadows
+option.CLOUD_SHADOWS.comment=Projects dynamic volumetric cloud shadows onto Overworld terrain.
+value.CLOUD_SHADOWS.0=Off
+value.CLOUD_SHADOWS.1=On
+
+option.VOLUMETRIC_FOG=Volumetric Fog & Godrays
+option.VOLUMETRIC_FOG.comment=Raymarched sunlight shafts through forests, valleys, and structures.
+value.VOLUMETRIC_FOG.0=Off (Analytic Fog Only)
+value.VOLUMETRIC_FOG.1=Light Godrays (Medium)
+value.VOLUMETRIC_FOG.2=Full Volumetric Fog (High)
+
+option.GODRAY_STRENGTH=Godray Intensity
+option.GODRAY_STRENGTH.comment=Controls intensity of sunlit volumetric shafts.
+value.GODRAY_STRENGTH.0.5=Subtle (0.5x)
+value.GODRAY_STRENGTH.1.0=Natural (1.0x)
+value.GODRAY_STRENGTH.1.5=Rich (1.5x)
+value.GODRAY_STRENGTH.2.0=Dramatic (2.0x)
+
+option.FOG_DENSITY=Aerial Perspective Fog Density
+option.FOG_DENSITY.comment=Controls atmospheric haze across distant terrain.
+value.FOG_DENSITY.0.5=Crystal Clear (0.5x)
+value.FOG_DENSITY.1.0=Natural (1.0x)
+value.FOG_DENSITY.1.5=Atmospheric (1.5x)
+value.FOG_DENSITY.2.0=Heavy Wilderness (2.0x)
+
+option.sunPathRotation=Sun Path Angle
+option.sunPathRotation.comment=Tilts the sun orbital plane for more dimensional diagonal shadows.
+value.sunPathRotation.-45.0=-45 deg
+value.sunPathRotation.-32.0=-32 deg (Default)
+value.sunPathRotation.-20.0=-20 deg
+value.sunPathRotation.0.0=0 deg (Vanilla)
+value.sunPathRotation.32.0=+32 deg
+
+# --- Water & Rain ---
+option.WATER_SSR=Water Screen-Space Reflections
+option.WATER_SSR.comment=Reflects real-time terrain, trees, and builds on water surfaces.
+value.WATER_SSR.0=Off (Sky Only)
+value.WATER_SSR.1=On
+
+option.WATER_CAUSTICS=Underwater Sun Caustics
+option.WATER_CAUSTICS.comment=Projects animated sunlit caustic light patterns onto riverbeds and seabeds.
+value.WATER_CAUSTICS.0=Off
+value.WATER_CAUSTICS.1=On
+
+option.WATER_WAVE_STRENGTH=Water Wave Strength
+option.WATER_WAVE_STRENGTH.comment=Controls multi-octave animated wave normal perturbation.
+value.WATER_WAVE_STRENGTH.0.5=Calm (0.5x)
+value.WATER_WAVE_STRENGTH.1.0=Natural (1.0x)
+value.WATER_WAVE_STRENGTH.1.5=Choppy (1.5x)
+
+option.WATER_CLARITY=Water Clarity
+option.WATER_CLARITY.comment=Controls underwater Beer-Lambert light transmittance.
+value.WATER_CLARITY.0.6=Deep Realistic (0.6x)
+value.WATER_CLARITY.1.0=Clear Turquoise (1.0x)
+value.WATER_CLARITY.1.5=Crystal Clear (1.5x)
+
+option.RAIN_PUDDLES=Dynamic Rain Puddles & Ripples
+option.RAIN_PUDDLES.comment=Creates reflective wet puddles and animated raindrop ripples during rain.
+value.RAIN_PUDDLES.0=Off
+value.RAIN_PUDDLES.1=On
+
+# --- Materials & Dual-Track PBR ---
+option.AUTO_PBR=Procedural Vanilla Auto-PBR
+option.AUTO_PBR.comment=Automatically generates roughness, specular, and micro-normals for vanilla textures.
+value.AUTO_PBR.0=Off
+value.AUTO_PBR.1=On
+
+option.AUTO_NORMAL_STRENGTH=Procedural Micro-Normal Strength
+option.AUTO_NORMAL_STRENGTH.comment=Controls bump intensity synthesized from vanilla 16x block textures.
+value.AUTO_NORMAL_STRENGTH.0.0=Flat (0.0)
+value.AUTO_NORMAL_STRENGTH.0.4=Subtle (0.4)
+value.AUTO_NORMAL_STRENGTH.0.8=Crisp Relief (0.8)
+value.AUTO_NORMAL_STRENGTH.1.2=Strong Relief (1.2)
+
+option.LABPBR_ENABLED=LabPBR 1.3 Resource Pack Support
+option.LABPBR_ENABLED.comment=Reads LabPBR _n normal/height and _s specular/porosity/emission textures.
+value.LABPBR_ENABLED.0=Off
+value.LABPBR_ENABLED.1=On
+
+option.POM_ENABLED=Parallax Occlusion Mapping (POM)
+option.POM_ENABLED.comment=Renders true 3D depth relief on LabPBR heightmap textures.
+value.POM_ENABLED.0=Off
+value.POM_ENABLED.1=On
+
+option.POM_SAMPLES=POM Raymarch Samples
+option.POM_SAMPLES.comment=Higher sample counts smooth steep parallax edges at higher GPU cost.
+value.POM_SAMPLES.16=16 steps
+value.POM_SAMPLES.32=32 steps (Recommended)
+value.POM_SAMPLES.64=64 steps (Fine)
+
+option.WAVING_FOLIAGE=Waving Foliage & Crops
+option.WAVING_FOLIAGE.comment=Animates grass, leaves, flowers, and crops with wind intensity reacting to rain.
+value.WAVING_FOLIAGE.0=Off
+value.WAVING_FOLIAGE.1=On
+
+option.FOLIAGE_SSS=Foliage & Snow Subsurface Scattering
+option.FOLIAGE_SSS.comment=Adds vibrant sunlit translucency to leaves, grass, and snow.
+value.FOLIAGE_SSS.0=Off
+value.FOLIAGE_SSS.1=On
+
+# --- Nether & End ---
+option.NETHER_BIOME_ADAPT=Biome-Adaptive Nether Atmosphere
+option.NETHER_BIOME_ADAPT.comment=Smoothly adapts fog tint and ambient mood across all Nether biomes.
+value.NETHER_BIOME_ADAPT.0=Off
+value.NETHER_BIOME_ADAPT.1=On
+
+option.NETHER_HEAT_HAZE=Nether Heat Haze & Embers
+option.NETHER_HEAT_HAZE.comment=Adds subtle volcanic heat distortion and floating ember atmosphere in the Nether.
+value.NETHER_HEAT_HAZE.0=Off
+value.NETHER_HEAT_HAZE.1=On
+
+option.NETHER_LAVA_GLOW=Nether Lava Glow Intensity
+option.NETHER_LAVA_GLOW.comment=Adjusts volcanic radiance and bloom intensity of lava and magma.
+value.NETHER_LAVA_GLOW.0.7=Soft (0.7x)
+value.NETHER_LAVA_GLOW.1.0=Standard (1.0x)
+value.NETHER_LAVA_GLOW.1.4=Intense Furnace (1.4x)
+
+option.END_BLACKHOLE=End Gravitational Black Hole
+option.END_BLACKHOLE.comment=Renders a raymarched gravitational-lensing black hole with relativistic accretion disk.
+value.END_BLACKHOLE.0=Off (Nebula Only)
+value.END_BLACKHOLE.1=On
+
+option.END_NEBULA_BRIGHTNESS=End Nebula Brightness
+option.END_NEBULA_BRIGHTNESS.comment=Adjusts cosmic nebula and galactic band visibility in the End sky.
+value.END_NEBULA_BRIGHTNESS.0.6=Subtle (0.6x)
+value.END_NEBULA_BRIGHTNESS.1.0=Epic (1.0x)
+value.END_NEBULA_BRIGHTNESS.1.4=Radiant (1.4x)
+
+# --- Post-Processing ---
+option.TAA_ENABLED=Temporal Anti-Aliasing (TAA)
+option.TAA_ENABLED.comment=Eliminates foliage, water, and volumetric cloud shimmering.
+value.TAA_ENABLED.0=Off
+value.TAA_ENABLED.1=On
+
+option.BLOOM_ENABLED=Physical Bloom
+option.BLOOM_ENABLED.comment=Energy-conserving Dual-Kawase bloom on sun, torches, lava, and End accretion disk.
+value.BLOOM_ENABLED.0=Off
+value.BLOOM_ENABLED.1=On
+
+option.BLOOM_STRENGTH=Bloom Intensity
+option.BLOOM_STRENGTH.comment=Adjusts bright highlight glow spread.
+value.BLOOM_STRENGTH.0.5=Subtle (0.5x)
+value.BLOOM_STRENGTH.1.0=Natural Filmic (1.0x)
+value.BLOOM_STRENGTH.1.5=Dreamy (1.5x)
+
+option.AUTO_EXPOSURE=Adaptive Auto-Exposure
+option.AUTO_EXPOSURE.comment=Smoothly adapts screen brightness when entering/exiting caves and interiors.
+value.AUTO_EXPOSURE.0=Off (Fixed)
+value.AUTO_EXPOSURE.1=On
+
+option.EXPOSURE_BIAS=Exposure Compensation
+option.EXPOSURE_BIAS.comment=Fine-tunes overall brightness.
+value.EXPOSURE_BIAS.0.75=-0.25 EV
+value.EXPOSURE_BIAS.0.9=-0.10 EV
+value.EXPOSURE_BIAS.1.0=Standard (0)
+value.EXPOSURE_BIAS.1.15=+0.15 EV
+value.EXPOSURE_BIAS.1.3=+0.30 EV
+
+option.SHARPEN_STRENGTH=Post-TAA Sharpening (CAS)
+option.SHARPEN_STRENGTH.comment=Restores crisp 16x block texture edges after temporal anti-aliasing.
+value.SHARPEN_STRENGTH.0.0=Off (0.0)
+value.SHARPEN_STRENGTH.0.35=Crisp Natural (0.35)
+value.SHARPEN_STRENGTH.0.7=Sharp (0.70)
+
+option.VIGNETTE_STRENGTH=Cinematic Vignette
+option.VIGNETTE_STRENGTH.comment=Adds subtle natural lens corner falloff.
+value.VIGNETTE_STRENGTH.0.0=Off (0.0)
+value.VIGNETTE_STRENGTH.0.25=Subtle Filmic (0.25)
+value.VIGNETTE_STRENGTH.0.55=Strong Film (0.55)

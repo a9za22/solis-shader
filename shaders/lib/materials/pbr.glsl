@@ -1,0 +1,126 @@
+#ifndef SOLIS_PBR_GLSL
+#define SOLIS_PBR_GLSL
+
+#include "/lib/settings.glsl"
+#include "/lib/common/math.glsl"
+#include "/lib/materials/block_ids.glsl"
+
+struct PBRMaterial {
+    vec3  tangentNormal;
+    float smoothness;   // [0..1] Perceptual smoothness (roughness = (1 - smoothness)^2)
+    float f0;           // [0..1] < 0.9 dielectric F0, >= 0.9 metallic flag (LabPBR 230/255)
+    float porosityOrSSS;// [0..1] LabPBR blue channel: 0..0.25 porosity, 0.25..1.0 SSS
+    float emission;     // [0..1] Normalized emission strength
+    float ao;           // Normal map ambient occlusion [0..1]
+};
+
+// Detect if an external LabPBR 1.3 normal/specular resource pack is active on this texture
+bool hasExternalLabPBR(vec4 normalSample, vec4 specSample) {
+    bool hasNorm = (dot(normalSample.xy, normalSample.xy) > 0.001) && (abs(normalSample.x - 0.5) + abs(normalSample.y - 0.5) > 0.02);
+    bool hasSpec = (specSample.r + specSample.g + specSample.b + specSample.a) > 0.01 &&
+                   !(abs(specSample.r - 1.0) < 0.01 && abs(specSample.g - 1.0) < 0.01 && abs(specSample.b - 1.0) < 0.01);
+    return hasNorm || hasSpec;
+}
+
+// Synthesize subtle Sobel micro-normal from vanilla albedo texture luminance
+vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength) {
+    if (strength <= 0.001) return vec3(0.0, 0.0, 1.0);
+    vec2 texel = 1.0 / max(atlasSize, vec2(256.0));
+    float lL = luminance(texture(texSampler, uv + vec2(-texel.x, 0.0)).rgb);
+    float lR = luminance(texture(texSampler, uv + vec2( texel.x, 0.0)).rgb);
+    float lD = luminance(texture(texSampler, uv + vec2(0.0, -texel.y)).rgb);
+    float lU = luminance(texture(texSampler, uv + vec2(0.0,  texel.y)).rgb);
+
+    vec2 grad = vec2(lL - lR, lD - lU) * (strength * 2.2);
+    grad = clamp(grad, vec2(-0.55), vec2(0.55));
+    return safeNormalize(vec3(grad.x, grad.y, 1.0));
+}
+
+// Dual-Track PBR decoder: uses LabPBR 1.3 when present, otherwise smart Auto-PBR from block class
+PBRMaterial decodeMaterial(
+    sampler2D albedoTex,
+    vec2 uv,
+    vec3 albedoLinear,
+    vec4 normalSample,
+    vec4 specSample,
+    int matId,
+    vec2 atlasSize
+) {
+    PBRMaterial mat;
+    mat.tangentNormal = vec3(0.0, 0.0, 1.0);
+    mat.smoothness    = 0.08;
+    mat.f0            = 0.04;
+    mat.porosityOrSSS = 0.15;
+    mat.emission      = 0.0;
+    mat.ao            = 1.0;
+
+    bool useLabPBR = false;
+    #if LABPBR_ENABLED == 1
+        useLabPBR = hasExternalLabPBR(normalSample, specSample);
+    #endif
+
+    if (useLabPBR) {
+        // LabPBR 1.3 decoding
+        vec2 nXY = normalSample.xy * 2.0 - 1.0;
+        float nZ = sqrt(max(1.0 - dot(nXY, nXY), 0.0));
+        mat.tangentNormal = safeNormalize(vec3(nXY, nZ));
+        mat.ao            = saturate(normalSample.z);
+        mat.smoothness    = saturate(specSample.r);
+        mat.f0            = saturate(specSample.g);
+        mat.porosityOrSSS = saturate(specSample.b);
+        mat.emission      = (specSample.a > 0.004 && specSample.a < 0.999) ? specSample.a : 0.0;
+    } else {
+        #if AUTO_PBR == 1
+            float luma = luminance(albedoLinear);
+            // Default subtle stone/wood relief
+            float bumpMul = float(AUTO_NORMAL_STRENGTH);
+            if (isFoliageMat(matId)) {
+                bumpMul *= 0.35;
+                mat.smoothness    = 0.22 + 0.12 * luma;
+                mat.f0            = 0.03;
+                mat.porosityOrSSS = 0.78; // Strong subsurface scattering
+            } else if (matId == MAT_SNOW_SAND) {
+                bumpMul *= 0.45;
+                mat.smoothness    = 0.28 + 0.18 * luma;
+                mat.f0            = 0.035;
+                mat.porosityOrSSS = 0.55; // Crisp snow translucency
+            } else if (matId == MAT_METAL) {
+                bumpMul *= 0.55;
+                mat.smoothness    = 0.68 + 0.22 * luma;
+                mat.f0            = 0.92; // LabPBR metallic flag
+                mat.porosityOrSSS = 0.0;
+            } else if (matId == MAT_POLISHED || matId == MAT_ICE) {
+                bumpMul *= 0.25;
+                mat.smoothness    = (matId == MAT_ICE) ? 0.88 : (0.58 + 0.20 * luma);
+                mat.f0            = 0.06;
+                mat.porosityOrSSS = (matId == MAT_ICE) ? 0.62 : 0.02;
+            } else if (matId == MAT_GLASS) {
+                bumpMul = 0.0;
+                mat.smoothness    = 0.94;
+                mat.f0            = 0.05;
+                mat.porosityOrSSS = 0.0;
+            } else {
+                mat.smoothness    = clamp(0.08 + luma * 0.22, 0.06, 0.38);
+                mat.f0            = 0.04;
+                mat.porosityOrSSS = 0.18;
+            }
+            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul);
+        #endif
+    }
+
+    // Ensure emissive blocks glow reliably even without LabPBR emission maps
+    if (isEmissiveMat(matId) && mat.emission < 0.05) {
+        float luma = luminance(albedoLinear);
+        if (matId == MAT_EMIT_LAVA) {
+            mat.emission = clamp(0.65 + luma * 0.35, 0.65, 1.0);
+        } else if (matId == MAT_EMIT_REDSTONE) {
+            mat.emission = smoothstep(0.10, 0.45, albedoLinear.r) * 0.85;
+        } else {
+            mat.emission = smoothstep(0.18, 0.65, luma) * 0.95;
+        }
+    }
+
+    return mat;
+}
+
+#endif

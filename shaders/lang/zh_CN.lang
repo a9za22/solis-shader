@@ -1,0 +1,273 @@
+# SolisShader 简体中文界面翻译 (zh_CN)
+
+profile.LOW=轻量流畅 (Low)
+profile.MEDIUM=日常平衡 (Medium)
+profile.HIGH=写实高画质 (High · 推荐)
+profile.ULTRA=电影拉满 (Ultra)
+profile.comment=快速切换整体渲染管线档位（RTX 4070 推荐 High 或 Ultra）。
+
+screen.LIGHTING_SCREEN=光照与阴影
+screen.LIGHTING_SCREEN.comment=阴影分辨率、PCSS 软阴影、GTAO 环境遮蔽、SSR 反射与 SSGI 全局光照。
+screen.ATMOSPHERE_SCREEN=大气与体积云雾
+screen.ATMOSPHERE_SCREEN.comment=多层时域体积云、地面云影、体积光束与空气透视雾。
+screen.WATER_SCREEN=水体与雨天积水
+screen.WATER_SCREEN.comment=水波法线、水底焦散、通透度、水面反射与雨天动态积水。
+screen.MATERIAL_SCREEN=材质与双轨 PBR
+screen.MATERIAL_SCREEN.comment=LabPBR 1.3 支持、原版自动微法线 PBR、POM 视差与草木摇曳。
+screen.DIMENSION_SCREEN=下界与末地专属
+screen.DIMENSION_SCREEN.comment=下界生物群系自适应大气、熔岩辉光与末地引力黑洞星云。
+screen.POST_SCREEN=后处理与电影调色
+screen.POST_SCREEN.comment=4 套电影调色风格、TAA 抗锯齿、物理 Bloom、自动曝光与锐化。
+
+# --- 调色风格 ---
+option.COLOR_STYLE=画面调色风格
+option.COLOR_STYLE.comment=切换整套光影的电影调色与暗部光比基准。
+value.COLOR_STYLE.0=明快暖阳自然 (默认)
+value.COLOR_STYLE.1=通透平衡电影 (AgX)
+value.COLOR_STYLE.2=硬核写实暗夜
+value.COLOR_STYLE.3=冷峻北欧胶片
+
+# --- 光照与阴影 ---
+option.shadowMapResolution=阴影贴图分辨率
+option.shadowMapResolution.comment=阴影清晰度，越高越锐利但显存与开销更大。
+value.shadowMapResolution.1024=1024 (低)
+value.shadowMapResolution.1536=1536 (中低)
+value.shadowMapResolution.2048=2048 (推荐)
+value.shadowMapResolution.3072=3072 (超高)
+value.shadowMapResolution.4096=4096 (极致)
+
+option.shadowDistance=阴影渲染距离
+option.shadowDistance.comment=实时阴影覆盖的最大半径（单位：方块）。
+value.shadowDistance.96.0=96 格
+value.shadowDistance.128.0=128 格
+value.shadowDistance.160.0=160 格 (推荐)
+value.shadowDistance.192.0=192 格
+value.shadowDistance.256.0=256 格
+
+option.SHADOW_QUALITY=阴影软化算法
+option.SHADOW_QUALITY.comment=控制阴影滤波与 PCSS 可变半影质量。
+value.SHADOW_QUALITY.0=快速 PCF (低)
+value.SHADOW_QUALITY.1=泊松软阴影 (中)
+value.SHADOW_QUALITY.2=PCSS 可变半影 (高)
+value.SHADOW_QUALITY.3=高精度 PCSS (超高)
+
+option.COLORED_SHADOWS=彩色半透明阴影
+option.COLORED_SHADOWS.comment=阳光穿透彩色玻璃或水面时投射真实透射色彩。
+value.COLORED_SHADOWS.0=关
+value.COLORED_SHADOWS.1=开
+
+option.GTAO_ENABLED=GTAO 环境光遮蔽
+option.GTAO_ENABLED.comment=基于地平线的物理屏幕空间环境光遮蔽，增强方块接缝立体感。
+value.GTAO_ENABLED.0=关
+value.GTAO_ENABLED.1=开
+
+option.SSR_ENABLED=不透明表面屏幕反射 (SSR)
+option.SSR_ENABLED.comment=为金属、光滑石材与雨天湿润表面开启实时屏幕空间反射。
+value.SSR_ENABLED.0=关
+value.SSR_ENABLED.1=开
+
+option.SSGI_ENABLED=SSGI 全局光照反弹
+option.SSGI_ENABLED.comment=屏幕空间单反弹间接漫反射光照，带来自然色溢与柔和补光。
+value.SSGI_ENABLED.0=关
+value.SSGI_ENABLED.1=标准 (高)
+value.SSGI_ENABLED.2=高采样 (超高)
+
+option.HANDHELD_LIGHT=手持动态光源
+option.HANDHELD_LIGHT.comment=主副手持火把、灯笼、萤石等光源物品时实时照亮周围环境。
+value.HANDHELD_LIGHT.0=关
+value.HANDHELD_LIGHT.1=开
+
+option.BLOCKLIGHT_TEMP_ENABLED=发光方块独立色温
+option.BLOCKLIGHT_TEMP_ENABLED.comment=自动区分火把暖橙、灵魂火幽蓝、海晶灯青白、红石暗红与末地烛淡紫。
+value.BLOCKLIGHT_TEMP_ENABLED.0=关 (统一暖光)
+value.BLOCKLIGHT_TEMP_ENABLED.1=开 (多色温)
+
+option.MIN_CAVE_LIGHT=矿洞/暗夜基础亮度
+option.MIN_CAVE_LIGHT.comment=微调无光源矿洞与黑夜的最低可见度，兼顾电影感与探索可读性。
+value.MIN_CAVE_LIGHT.0=极暗写实
+value.MIN_CAVE_LIGHT.1=自然平衡 (默认)
+value.MIN_CAVE_LIGHT.2=清晰明亮
+
+# --- 大气与体积云雾 ---
+option.VOLUMETRIC_CLOUDS=体积云层级
+option.VOLUMETRIC_CLOUDS.comment=控制物理体积云层的渲染模式。
+value.VOLUMETRIC_CLOUDS.0=关
+value.VOLUMETRIC_CLOUDS.1=单层蓬松积云
+value.VOLUMETRIC_CLOUDS.2=双层积云 + 高空卷云
+
+option.CLOUD_QUALITY=体积云采样精度
+option.CLOUD_QUALITY.comment=提高步进次数与噪声细节，配合时域重投影减少噪点。
+value.CLOUD_QUALITY.0=快速 (低)
+value.CLOUD_QUALITY.1=标准 (中)
+value.CLOUD_QUALITY.2=细腻 (高)
+value.CLOUD_QUALITY.3=电影级 (超高)
+
+option.CLOUD_SHADOWS=地面云影投射
+option.CLOUD_SHADOWS.comment=将高空体积云的实时阴影自然投射到山谷与地形表面。
+value.CLOUD_SHADOWS.0=关
+value.CLOUD_SHADOWS.1=开
+
+option.VOLUMETRIC_FOG=体积雾与丁达尔光束
+option.VOLUMETRIC_FOG.comment=模拟阳光穿过森林、山脊与建筑时的真实体积光柱。
+value.VOLUMETRIC_FOG.0=关 (仅解析大气雾)
+value.VOLUMETRIC_FOG.1=轻度体积光 (中)
+value.VOLUMETRIC_FOG.2=完整物理体积雾 (高)
+
+option.GODRAY_STRENGTH=丁达尔光束强度
+option.GODRAY_STRENGTH.comment=调节晨昏与林间阳光光柱的视觉浓度。
+value.GODRAY_STRENGTH.0.5=克制 (0.5x)
+value.GODRAY_STRENGTH.1.0=自然 (1.0x)
+value.GODRAY_STRENGTH.1.5=浓郁 (1.5x)
+value.GODRAY_STRENGTH.2.0=戏剧感 (2.0x)
+
+option.FOG_DENSITY=远景大气雾浓度
+option.FOG_DENSITY.comment=控制山谷远景空气透视的朦胧程度。
+value.FOG_DENSITY.0.5=极清透 (0.5x)
+value.FOG_DENSITY.1.0=自然通透 (1.0x)
+value.FOG_DENSITY.1.5=氛围浓雾 (1.5x)
+value.FOG_DENSITY.2.0=重度荒野雾 (2.0x)
+
+option.sunPathRotation=太阳轨道倾角
+option.sunPathRotation.comment=倾斜太阳运行平面，使全天阴影具备更具立体感的斜向光影。
+value.sunPathRotation.-45.0=-45°
+value.sunPathRotation.-32.0=-32° (默认)
+value.sunPathRotation.-20.0=-20°
+value.sunPathRotation.0.0=0° (原版正东西)
+value.sunPathRotation.32.0=+32°
+
+# --- 水体与雨天 ---
+option.WATER_SSR=水面屏幕空间反射
+option.WATER_SSR.comment=在水面实时倒映沿岸地形、树木与建筑。
+value.WATER_SSR.0=关 (仅天空反射)
+value.WATER_SSR.1=开
+
+option.WATER_CAUSTICS=水底阳光焦散
+option.WATER_CAUSTICS.comment=晴天阳光穿过清澈水面时在河床与海底投射动态光斑。
+value.WATER_CAUSTICS.0=关
+value.WATER_CAUSTICS.1=开
+
+option.WATER_WAVE_STRENGTH=水波起伏强度
+option.WATER_WAVE_STRENGTH.comment=调节水面多频波浪的法线扰动幅度。
+value.WATER_WAVE_STRENGTH.0.5=平静微澜 (0.5x)
+value.WATER_WAVE_STRENGTH.1.0=自然水流 (1.0x)
+value.WATER_WAVE_STRENGTH.1.5=明显波涛 (1.5x)
+
+option.WATER_CLARITY=水体清澈度
+option.WATER_CLARITY.comment=调节河水与海水的透光深度（越高越通透见底）。
+value.WATER_CLARITY.0.6=深邃写实 (0.6x)
+value.WATER_CLARITY.1.0=通透碧蓝 (1.0x)
+value.WATER_CLARITY.1.5=水晶清澈 (1.5x)
+
+option.RAIN_PUDDLES=雨天动态积水与涟漪
+option.RAIN_PUDDLES.comment=下雨时在露天顶面形成真实积水镜面反射与雨滴涟漪。
+value.RAIN_PUDDLES.0=关
+value.RAIN_PUDDLES.1=开
+
+# --- 材质与双轨 PBR ---
+option.AUTO_PBR=原版贴图智能 PBR
+option.AUTO_PBR.comment=未装 PBR 材质包时自动识别金属/石材/矿石/冰面，生成粗糙度与微法线质感。
+value.AUTO_PBR.0=关
+value.AUTO_PBR.1=开
+
+option.AUTO_NORMAL_STRENGTH=程序化微法线强度
+option.AUTO_NORMAL_STRENGTH.comment=控制原版 16x 贴图自动生成凹凸法线的锐利程度。
+value.AUTO_NORMAL_STRENGTH.0.0=平整 (0.0)
+value.AUTO_NORMAL_STRENGTH.0.4=微妙质感 (0.4)
+value.AUTO_NORMAL_STRENGTH.0.8=立体清晰 (0.8)
+value.AUTO_NORMAL_STRENGTH.1.2=强烈凹凸 (1.2)
+
+option.LABPBR_ENABLED=LabPBR 1.3 资源包支持
+option.LABPBR_ENABLED.comment=自动读取材质包的 _n 法线与 _s 高光/金属/孔隙率/自发光贴图。
+value.LABPBR_ENABLED.0=关
+value.LABPBR_ENABLED.1=开
+
+option.POM_ENABLED=视差遮蔽映射 (POM)
+option.POM_ENABLED.comment=配合支持高度图的 LabPBR 资源包渲染真实 3D 凹凸起伏。
+value.POM_ENABLED.0=关
+value.POM_ENABLED.1=开
+
+option.POM_SAMPLES=POM 视差采样步数
+option.POM_SAMPLES.comment=步数越高凹凸边缘越平滑，但显存采样开销上升。
+value.POM_SAMPLES.16=16 步
+value.POM_SAMPLES.32=32 步 (推荐)
+value.POM_SAMPLES.64=64 步 (精细)
+
+option.WAVING_FOLIAGE=草木风场摇曳
+option.WAVING_FOLIAGE.comment=草丛、树叶、花朵与农作物随风自然摆动，雨天风势增强。
+value.WAVING_FOLIAGE.0=关
+value.WAVING_FOLIAGE.1=开
+
+option.FOLIAGE_SSS=草木与冰雪次表面散射 (SSS)
+option.FOLIAGE_SSS.comment=逆光下树叶、草丛与雪地呈现鲜活温暖的透光质感。
+value.FOLIAGE_SSS.0=关
+value.FOLIAGE_SSS.1=开
+
+# --- 下界与末地 ---
+option.NETHER_BIOME_ADAPT=下界生物群系自适应大气
+option.NETHER_BIOME_ADAPT.comment=根据绯红/诡异/灵魂沙/玄武岩等生物群系平滑切换氛围色温与烟尘。
+value.NETHER_BIOME_ADAPT.0=关
+value.NETHER_BIOME_ADAPT.1=开
+
+option.NETHER_HEAT_HAZE=下界热浪与漂浮余烬
+option.NETHER_HEAT_HAZE.comment=在下界远景加入轻微高温热浪扰动与炽热火星氛围。
+value.NETHER_HEAT_HAZE.0=关
+value.NETHER_HEAT_HAZE.1=开
+
+option.NETHER_LAVA_GLOW=下界熔岩辉光强度
+option.NETHER_LAVA_GLOW.comment=控制熔岩海与岩浆块的辐射亮度与 Bloom 辉光。
+value.NETHER_LAVA_GLOW.0.7=柔和 (0.7x)
+value.NETHER_LAVA_GLOW.1.0=标准炽热 (1.0x)
+value.NETHER_LAVA_GLOW.1.4=耀眼熔炉 (1.4x)
+
+option.END_BLACKHOLE=末地引力黑洞与吸积盘
+option.END_BLACKHOLE.comment=在末地天穹中心渲染光线步进引力弯曲黑洞与相对论发光吸积盘。
+value.END_BLACKHOLE.0=关 (仅星云)
+value.END_BLACKHOLE.1=开
+
+option.END_NEBULA_BRIGHTNESS=末地星云天穹亮度
+option.END_NEBULA_BRIGHTNESS.comment=调节末地深空星云与银河带的显眼程度。
+value.END_NEBULA_BRIGHTNESS.0.6=深邃克制 (0.6x)
+value.END_NEBULA_BRIGHTNESS.1.0=史诗华丽 (1.0x)
+value.END_NEBULA_BRIGHTNESS.1.4=璀璨星海 (1.4x)
+
+# --- 后处理 ---
+option.TAA_ENABLED=TAA 时域抗锯齿
+option.TAA_ENABLED.comment=大幅消除草叶、水面与体积云闪烁，推荐保持开启。
+value.TAA_ENABLED.0=关
+value.TAA_ENABLED.1=开
+
+option.BLOOM_ENABLED=物理泛光 (Bloom)
+option.BLOOM_ENABLED.comment=为太阳、火把、熔岩与末地吸积盘添加自然平滑的光学辉光。
+value.BLOOM_ENABLED.0=关
+value.BLOOM_ENABLED.1=开
+
+option.BLOOM_STRENGTH=泛光强度
+option.BLOOM_STRENGTH.comment=控制高光辉光的溢出浓度。
+value.BLOOM_STRENGTH.0.5=克制 (0.5x)
+value.BLOOM_STRENGTH.1.0=自然电影 (1.0x)
+value.BLOOM_STRENGTH.1.5=梦幻浓郁 (1.5x)
+
+option.AUTO_EXPOSURE=自适应自动曝光
+option.AUTO_EXPOSURE.comment=进出室内与矿洞时模拟人眼瞳孔平滑调节亮度。
+value.AUTO_EXPOSURE.0=关 (固定曝光)
+value.AUTO_EXPOSURE.1=开
+
+option.EXPOSURE_BIAS=曝光补偿
+option.EXPOSURE_BIAS.comment=微调整体画面明暗度。
+value.EXPOSURE_BIAS.0.75=-0.25 档
+value.EXPOSURE_BIAS.0.9=-0.10 档
+value.EXPOSURE_BIAS.1.0=标准 (0)
+value.EXPOSURE_BIAS.1.15=+0.15 档
+value.EXPOSURE_BIAS.1.3=+0.30 档
+
+option.SHARPEN_STRENGTH=TAA 后微锐化 (CAS)
+option.SHARPEN_STRENGTH.comment=补偿时域抗锯齿带来的轻微柔化，让 16x 方块纹理清晰利落。
+value.SHARPEN_STRENGTH.0.0=关 (0.0)
+value.SHARPEN_STRENGTH.0.35=自然锐利 (0.35)
+value.SHARPEN_STRENGTH.0.7=高清晰 (0.70)
+
+option.VIGNETTE_STRENGTH=电影暗角强度
+option.VIGNETTE_STRENGTH.comment=在屏幕四角添加微妙的镜头自然暗角。
+value.VIGNETTE_STRENGTH.0.0=关 (0.0)
+value.VIGNETTE_STRENGTH.0.25=轻微电影感 (0.25)
+value.VIGNETTE_STRENGTH.0.55=强烈胶片感 (0.55)
