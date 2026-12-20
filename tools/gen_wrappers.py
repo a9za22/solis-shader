@@ -21,7 +21,7 @@ PROGRAMS = [
     ("gbuffers_textured",     "gbuffers_textured.vsh",        "gbuffers_textured.fsh"),
     ("gbuffers_textured_lit", "gbuffers_textured.vsh",        "gbuffers_textured.fsh"),
     ("gbuffers_weather",      "gbuffers_weather.vsh",         "gbuffers_weather.fsh"),
-    ("gbuffers_line",         "gbuffers_line.vsh",            "gbuffers_line.fsh"),
+    ("gbuffers_basic",        "gbuffers_basic.vsh",           "gbuffers_basic.fsh"),
     ("deferred",              "fullscreen.vsh",               "deferred.fsh"),
     ("deferred1",             "fullscreen.vsh",               "deferred1.fsh"),
     ("deferred2",             "fullscreen.vsh",               "deferred2.fsh"),

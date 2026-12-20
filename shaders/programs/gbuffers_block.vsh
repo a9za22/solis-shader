@@ -33,7 +33,7 @@ void main() {
     vec3 Bworld = safeNormalize(cross(Nworld, Tworld)) * handedness;
     vTBNWorld = mat3(Tworld, Bworld, Nworld);
 
-    vec4 clipPos = ftransform();
+    vec4 clipPos = gl_ProjectionMatrix * (gl_ModelViewMatrix * gl_Vertex);
     #if TAA_ENABLED == 1
         clipPos.xy += getTaaJitterNdc(frameCounter, vec2(viewWidth, viewHeight)) * clipPos.w;
     #endif

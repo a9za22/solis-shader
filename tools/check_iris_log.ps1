@@ -4,7 +4,7 @@ $Logs = @(
     @{ Name = "Utopia (MC 1.20.1 / Iris 1.7.6)"; Path = "E:\mc\profiles\乌托邦探险之旅3.5.2\logs\latest.log" }
 )
 
-$CompileErrPattern = "Failed to compile shader|failed to link|Program .* failed|ShaderCompileException|Error compiling|Error linking"
+$CompileErrPattern = "failed to compile|failed to link|Failed to create shader rendering pipeline|Program .* failed|ShaderCompileException|Error compiling|Error linking"
 $FoundErrors = 0
 
 foreach ($Log in $Logs) {

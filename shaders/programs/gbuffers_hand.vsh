@@ -16,5 +16,5 @@ void main() {
     vColor       = gl_Color;
     vNormalWorld = safeNormalize(mat3(gbufferModelViewInverse) * (gl_NormalMatrix * gl_Normal));
     // Intentionally unjittered so first-person hand/tools stay razor-sharp under TAA
-    gl_Position  = ftransform();
+    gl_Position  = gl_ProjectionMatrix * (gl_ModelViewMatrix * gl_Vertex);
 }

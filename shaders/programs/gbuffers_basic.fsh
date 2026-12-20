@@ -1,5 +1,6 @@
 #include "/lib/common/math.glsl"
 
+in vec2 vLmCoord;
 in vec4 vColor;
 
 /* RENDERTARGETS: 0 */

@@ -117,6 +117,11 @@ def check_glsl_syntax_and_targets(errors: list[str]) -> None:
             first_nonempty = next((l.strip() for l in raw.splitlines() if l.strip()), "")
             if not first_nonempty.startswith("#version 330 compatibility") and "programs" not in path.parts:
                 errors.append(f"[VERSION] {rel} must start with '#version 330 compatibility', got: {first_nonempty}")
+        if path.suffix == ".vsh":
+            if re.search(r"\bftransform\s*\(", clean):
+                errors.append(f"[LEGACY] {rel} uses ftransform() which fails Iris 1.12 Core Profile compilation")
+            if path.name == "gbuffers_line.vsh":
+                errors.append(f"[IRIS] {rel} must not use compatibility gbuffers_line.vsh (use gbuffers_basic instead)")
 
         if path.suffix == ".fsh":
             if re.search(r"\bgl_FragColor\b|\bgl_FragData\b", clean):
