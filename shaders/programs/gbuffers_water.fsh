@@ -45,22 +45,52 @@ void main() {
     vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
 
     // =========================================================================
-    // Case 1: Physically-Based Realistic Water (Refraction + Absorption + Caustics + SSR)
+    // Case 1: Realistic Water (5-Octave Waves + Caustics + High-Range SSR +
+    //         Snell's Window & Underwater Total Internal Reflection!)
     // =========================================================================
     if (vMatId == MAT_WATER) {
         vec3 N = computeWaterNormal(worldPos, vGeoNormalWorld, frameTimeCounter, rainStrength);
-        if (dot(N, V) < 0.0) N = -N; // Flip normal when viewing water surface from underwater
+        if (dot(N, V) < 0.0) N = -N;
         vec3 Nview = safeNormalize(mat3(gbufferModelView) * N);
 
         float opaqueDepth = texture(depthtex1, screenUV).r;
         vec3 opaqueView = screenToView(vec3(screenUV, opaqueDepth), gbufferProjectionInverse);
         float rawWaterDepth = max(length(opaqueView) - length(vViewPos), 0.05);
 
-        // Screen-space refraction UV perturbation (clamped to shallow edges to prevent leaks)
-        vec2 refractOffset = Nview.xy * (0.024 * clamp(rawWaterDepth * 0.35, 0.0, 1.0) * float(WATER_WAVE_STRENGTH));
+        // --- Branch 1A: Underwater looking UP through water surface (Snell's Window + Total Internal Reflection) ---
+        if (isEyeInWater == 1) {
+            float NdotV = max(dot(N, V), 0.01);
+            // Critical angle for water->air (n=1.333): cos(theta_c) = 0.661 (~48.6 deg)
+            float snellWindow = smoothstep(0.58, 0.72, NdotV);
+
+            // Refracted sky & clouds visible inside Snell's Window
+            vec3 refractDir = refract(-V, N, 1.333);
+            if (dot(refractDir, refractDir) < 1e-4) refractDir = vec3(0.0, 1.0, 0.0);
+            vec3 skyAbove = evaluateOverworldSky(refractDir, sunDir, moonDir, rainStrength, frameTimeCounter, true);
+            // Bright shimmering sun ripples through Snell's window
+            vec3 Hup = safeNormalize(V + sunDir);
+            float transSparkle = pow(saturate(dot(N, Hup)), 64.0) * 1.8;
+            vec3 throughSky = skyAbove + getSunIrradiance(sunDir, rainStrength) * transSparkle;
+
+            // Total Internal Reflection (水下全反射) outside Snell's Window mirroring underwater terrain!
+            vec3 R = reflect(-V, N);
+            vec3 viewReflDir = safeNormalize(mat3(gbufferModelView) * R);
+            vec3 deepFallback = mix(vec3(0.008, 0.032, 0.058), vec3(0.035, 0.195, 0.275), smoothstep(-0.1, 0.25, sunDir.y));
+            vec3 tirColor = deepFallback;
+            #if WATER_SSR == 1
+                vec4 underSSR = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
+                tirColor = mix(deepFallback, underSSR.rgb * 1.15, underSSR.a);
+            #endif
+
+            vec3 finalUnderSurface = mix(tirColor, throughSky, snellWindow);
+            outColor = vec4(max(finalUnderSurface, vec3(0.0)), 1.0);
+            return;
+        }
+
+        // --- Branch 1B: Above water looking down/across water ---
+        vec2 refractOffset = Nview.xy * (0.034 * clamp(rawWaterDepth * 0.42, 0.0, 1.0) * float(WATER_WAVE_STRENGTH));
         vec2 refractUV = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
 
-        // Anti-leak check: only accept refracted sample if behind the water surface
         float refrDepth = texture(depthtex1, refractUV).r;
         if (refrDepth <= gl_FragCoord.z) {
             refractUV = screenUV;
@@ -73,63 +103,61 @@ void main() {
 
         vec3 bgColor = texture(colortex7, refractUV).rgb;
 
-        // Sunlit riverbed caustics
+        // Sharp luminous Voronoi riverbed caustics + subtle volumetric water glow
         #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
             float caustics = computeWaterCaustics(bedWorldPos, sunDir, frameTimeCounter);
             vec3 sunRad = getSunIrradiance(sunDir, rainStrength);
-            float causticFade = exp(-waterDepth * 0.16) * vLmCoord.y;
-            bgColor += bgColor * sunRad * (caustics * causticFade * 0.42);
+            float causticFade = exp(-waterDepth * 0.14) * pow2(vLmCoord.y);
+            bgColor += bgColor * sunRad * (caustics * causticFade * 0.65);
         #endif
 
-        // Beer-Lambert depth absorption + underwater scatter volume
+        // Vivid turquoise Beer-Lambert absorption
         vec3 transmittance = computeWaterTransmittance(waterDepth);
         #if defined(DIMENSION_NETHER)
-            vec3 waterScatter = vec3(0.18, 0.06, 0.04);
+            vec3 waterScatter = vec3(0.18, 0.05, 0.03);
         #elif defined(DIMENSION_END)
-            vec3 waterScatter = vec3(0.05, 0.04, 0.11);
+            vec3 waterScatter = vec3(0.04, 0.03, 0.10);
         #else
-            float dayWeight = smoothstep(-0.10, 0.22, sunDir.y);
-            vec3 waterScatter = mix(vec3(0.008, 0.022, 0.045), vec3(0.048, 0.215, 0.285), dayWeight) * (0.25 + 0.75 * vLmCoord.y);
+            float dayWeight = smoothstep(-0.08, 0.22, sunDir.y);
+            vec3 waterScatter = mix(vec3(0.006, 0.018, 0.042), vec3(0.032, 0.185, 0.245), dayWeight) * (0.20 + 0.80 * pow2(vLmCoord.y));
         #endif
         vec3 refracted = bgColor * transmittance + waterScatter * (1.0 - transmittance);
 
-        // Reflection: Sky fallback + Screen-Space Reflection (SSR)
+        // Reflection: Physical Sky + High-Range Water SSR
         vec3 R = reflect(-V, N);
         #if defined(DIMENSION_NETHER)
-            vec3 skyRefl = vec3(0.24, 0.08, 0.05);
+            vec3 skyRefl = vec3(0.24, 0.07, 0.04);
         #elif defined(DIMENSION_END)
             vec3 skyRefl = vec3(0.06, 0.04, 0.14);
         #else
             vec3 skyRefl = evaluateOverworldSky(vec3(R.x, max(R.y, 0.02), R.z), sunDir, moonDir, rainStrength, frameTimeCounter, false);
-            skyRefl *= (0.18 + 0.82 * pow2(vLmCoord.y));
+            skyRefl *= (0.14 + 0.86 * pow2(vLmCoord.y));
         #endif
 
         vec3 reflection = skyRefl;
         #if WATER_SSR == 1
             vec3 viewReflDir = safeNormalize(mat3(gbufferModelView) * R);
-            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.04);
+            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
             reflection = mix(skyRefl, ssr.rgb, ssr.a);
         #endif
 
-        // Crisp sun/moon specular glints dancing on ripples
+        // Crisp sparkling sun/moon specular glints on wave crests
         #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
-            vec3 lightDir = (sunDir.y > -0.04) ? sunDir : moonDir;
-            vec3 lightCol = (sunDir.y > -0.04) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
+            vec3 lightDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
+            vec3 lightCol = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
             vec3 H = safeNormalize(V + lightDir);
-            float spec = distributionGGX(saturate(dot(N, H)), 0.032) * 0.18;
-            reflection += lightCol * spec * pow2(vLmCoord.y);
+            float ndoth = saturate(dot(N, H));
+            float specTight = distributionGGX(ndoth, 0.022) * 0.22;
+            float specBroad = distributionGGX(ndoth, 0.120) * 0.04;
+            reflection += lightCol * (specTight + specBroad) * pow2(vLmCoord.y);
         #endif
 
-        // Physical Fresnel (F0 = 0.02 for water)
         float NdotV = max(dot(N, V), 0.02);
-        float fresnel = fresnelSchlick(NdotV, vec3(0.02)).r;
-        fresnel = (isEyeInWater == 1) ? saturate(fresnel * 1.35) : fresnel;
+        float fresnel = fresnelSchlick(NdotV, vec3(0.025)).r;
+        float shoreFade = smoothstep(0.0, 0.14, waterDepth);
+        vec3 finalWater = mix(refracted, reflection, saturate(fresnel * 1.15) * shoreFade);
 
-        // Soft shoreline foam blend at ultra-shallow depth
-        float shoreFade = smoothstep(0.0, 0.18, waterDepth);
-        vec3 finalWater = mix(refracted, reflection, fresnel * shoreFade);
-
-        outColor = vec4(finalWater, 1.0);
+        outColor = vec4(max(finalWater, vec3(0.0)), 1.0);
         return;
     }
 
@@ -144,24 +172,23 @@ void main() {
     vec3 R = reflect(-V, N);
 
     #if defined(DIMENSION_NETHER)
-        vec3 skyRefl = vec3(0.24, 0.08, 0.05);
+        vec3 skyRefl = vec3(0.24, 0.07, 0.04);
         vec3 direct = vec3(0.45, 0.18, 0.10);
     #elif defined(DIMENSION_END)
         vec3 skyRefl = vec3(0.07, 0.05, 0.15);
         vec3 direct = vec3(0.32, 0.26, 0.48);
     #else
         vec3 skyRefl = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, false);
-        vec3 lightDir = (sunDir.y > -0.04) ? sunDir : moonDir;
-        vec3 direct = ((sunDir.y > -0.04) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength)) * saturate(dot(N, lightDir));
+        vec3 lightDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
+        vec3 direct = ((sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength)) * saturate(dot(N, lightDir)) * INV_PI;
         direct += getSkyAmbient(N, sunDir, rainStrength);
     #endif
 
-    vec3 blockLit = vec3(1.0, 0.62, 0.28) * pow2(vLmCoord.x) * 1.4;
-    vec3 surface = albedo * (direct * (0.25 + 0.75 * vLmCoord.y) + blockLit);
+    vec3 blockLit = vec3(1.0, 0.60, 0.25) * pow2(vLmCoord.x) * 1.4;
+    vec3 surface = albedo * (direct * (0.22 + 0.78 * vLmCoord.y) + blockLit);
 
-    // Portal glow
     if (vMatId == MAT_PORTAL) {
-        surface = albedo * 3.2;
+        surface = albedo * 3.5;
     }
 
     float fresnel = fresnelSchlick(max(dot(N, V), 0.02), vec3(0.05)).r;

@@ -11,6 +11,7 @@
 #include "/lib/lighting/brdf.glsl"
 #include "/lib/lighting/ao.glsl"
 #include "/lib/lighting/ssr.glsl"
+#include "/lib/lighting/water.glsl"
 
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
@@ -40,6 +41,7 @@ uniform float wetness;
 uniform float frameTimeCounter;
 uniform float nightVision;
 uniform int frameCounter;
+uniform int isEyeInWater;
 uniform int heldBlockLightValue;
 uniform int heldBlockLightValue2;
 
@@ -155,6 +157,13 @@ void main() {
 
         // Direct sunlit/moonlit Cook-Torrance PBR + Foliage/Snow SSS
         lit += evaluateDirectLighting(albedo, N, V, L, lightRad, shadowVis, smoothness, labF0, porosityOrSSS, matId);
+
+        // Luminous animated underwater floor caustics when diving underwater
+        if (isEyeInWater == 1 && isDay && handFlag < 0.75) {
+            float caustics = computeWaterCaustics(worldPos, sunDir, frameTimeCounter);
+            float upMask = saturate(N.y * 0.85 + 0.15);
+            lit += albedo * lightRad * shadowVis * (caustics * upMask * pow2(skyLight) * 0.55);
+        }
 
         // Hemispheric sky ambient modulated by skylight & GTAO
         vec3 skyAmb = getSkyAmbient(N, sunDir, rainStrength);

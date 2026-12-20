@@ -22,11 +22,13 @@ const int colortex8Format = RGBA16F;
 uniform sampler2D colortex0;
 uniform sampler2D depthtex0;
 uniform sampler2D shadowtex0;
+uniform sampler2D shadowtex1;
 
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 shadowModelView;
 uniform mat4 shadowProjection;
+uniform vec3 cameraPosition;
 uniform vec3 sunPosition;
 uniform vec3 moonPosition;
 uniform vec3 fogColor;
@@ -62,14 +64,19 @@ void main() {
         vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
 
         if (isEyeInWater == 1) {
-            float dist = (depth >= 0.99999) ? far : length(feetPos);
-            color = applyUnderwaterFog(color, dist, sunDir, rainStrength);
+            // Full underwater Beer-Lambert absorption + shimmering Tyndall volumetric godrays!
+            vec3 marchEnd = (depth >= 0.99999) ? (rayDir * 44.0) : feetPos;
+            color = applyUnderwaterVolumetricFog(
+                shadowtex1, color, marchEnd, cameraPosition,
+                sunDir, moonDir, shadowModelView, shadowProjection,
+                far, rainStrength, frameTimeCounter,
+                gl_FragCoord.xy, frameCounter
+            );
         } else {
             if (depth < 0.99999) {
                 color = applyOverworldAerialFog(color, feetPos, rayDir, sunDir, moonDir, far, rainStrength, frameTimeCounter);
             }
-            // Volumetric sun godrays & valley mist
-            vec3 marchEnd = (depth >= 0.99999) ? (rayDir * 140.0) : feetPos;
+            vec3 marchEnd = (depth >= 0.99999) ? (rayDir * 145.0) : feetPos;
             color += computeVolumetricGodrays(
                 shadowtex0, marchEnd, sunDir, moonDir,
                 shadowModelView, shadowProjection,

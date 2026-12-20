@@ -6,7 +6,8 @@
 
 // =============================================================================
 // AgX Filmic Tonemapper (Troy Sobotka / Blender 4.0+ standard)
-// Smooth highlight desaturation without ugly yellow/magenta channel clipping
+// NOTE: agxDefaultContrastApprox outputs sRGB-encoded [0..1]; we decode back to
+// LINEAR before returning so final.fsh performs linear->sRGB strictly ONCE!
 // =============================================================================
 vec3 agxDefaultContrastApprox(vec3 x) {
     vec3 x2 = x * x;
@@ -20,7 +21,7 @@ vec3 agxDefaultContrastApprox(vec3 x) {
            - 0.00232;
 }
 
-vec3 agxTonemap(vec3 val) {
+vec3 agxTonemapLinear(vec3 val) {
     const mat3 agx_mat = mat3(
         0.842479062253094, 0.0423282422610123, 0.0423756549057051,
         0.0784335999999992, 0.878468636469772, 0.0784336,
@@ -39,8 +40,10 @@ vec3 agxTonemap(vec3 val) {
     val = clamp(log2(val), min_ev, max_ev);
     val = (val - min_ev) / (max_ev - min_ev);
     val = agxDefaultContrastApprox(val);
-    val = agx_mat_inv * val;
-    return saturate(val);
+    val = saturate(agx_mat_inv * val);
+
+    // Crucial: AgX curve output is display sRGB -> decode to true LINEAR so there is ZERO double-gamma haze!
+    return pow(val, vec3(2.2));
 }
 
 // Adjust color saturation cleanly in linear space
@@ -49,42 +52,40 @@ vec3 adjustSaturation(vec3 c, float sat) {
     return max(mix(vec3(l), c, sat), vec3(0.0));
 }
 
-// Apply one of the 4 curated SolisShader Color Grading Styles
+// Apply one of the 4 curated SolisShader Color Grading Styles (returns LINEAR [0..1])
 vec3 applySolisColorGrade(vec3 hdrColor, float exposure) {
-    vec3 c = hdrColor * exposure;
+    vec3 c = max(hdrColor * exposure, vec3(0.0));
 
     #if COLOR_STYLE == 0
-        // Style 0 (Default - D): Sunlit Natural - Bright, airy, vibrant foliage & turquoise clarity
-        c *= 1.12;
-        vec3 mapped = agxTonemap(c);
-        // Subtle sunlit warmth in highlights + fresh crisp greens/blues
-        mapped = pow(mapped, vec3(0.96, 0.97, 0.99));
-        mapped = adjustSaturation(mapped, 1.16);
+        // Style 0 (Default - D): Sunlit Natural - Crystal clear, punchy contrast, lush vibrant foliage & azure sky
+        vec3 mapped = agxTonemapLinear(c * 1.15);
+        // Punchy micro-contrast + clean golden highlight warmth + vibrant natural saturation
+        mapped = pow(mapped, vec3(1.10, 1.11, 1.13));
+        mapped = adjustSaturation(mapped, 1.24);
         return saturate(mapped);
 
     #elif COLOR_STYLE == 1
-        // Style 1 (A): Balanced Filmic AgX - Silky cinematic contrast, rich golden-vs-blue balance
-        vec3 mapped = agxTonemap(c * 1.02);
-        mapped = pow(mapped, vec3(1.02, 1.01, 1.00));
-        mapped = adjustSaturation(mapped, 1.08);
+        // Style 1 (A): Balanced Filmic AgX - Rich golden-vs-cool cinema contrast
+        vec3 mapped = agxTonemapLinear(c * 1.05);
+        mapped = pow(mapped, vec3(1.14, 1.13, 1.11));
+        mapped = adjustSaturation(mapped, 1.16);
         return saturate(mapped);
 
     #elif COLOR_STYLE == 2
-        // Style 2 (B): Hardcore Dark Filmic - Deep blacks, punchy firelight contrast
-        vec3 mapped = agxTonemap(c * 0.95);
-        mapped = pow(mapped, vec3(1.14, 1.13, 1.11));
-        mapped = adjustSaturation(mapped, 1.10);
+        // Style 2 (B): Hardcore Dark Filmic - Deep dramatic shadows & glowing firelight tension
+        vec3 mapped = agxTonemapLinear(c * 0.92);
+        mapped = pow(mapped, vec3(1.26, 1.24, 1.22));
+        mapped = adjustSaturation(mapped, 1.18);
         return saturate(mapped);
 
     #else
-        // Style 3 (C): Nordic Cold Cinema - Restrained saturation, slate-blue shadows, filmic tone
-        vec3 mapped = agxTonemap(c * 0.96);
-        // Cool slate tint in shadows, restrained neutral highlights
-        vec3 shadowTint = vec3(0.92, 0.97, 1.05);
-        vec3 highTint   = vec3(1.01, 0.99, 0.97);
-        mapped *= mix(shadowTint, highTint, smoothstep(0.05, 0.75, luminance(mapped)));
-        mapped = adjustSaturation(mapped, 0.80);
-        mapped = pow(mapped, vec3(1.05));
+        // Style 3 (C): Nordic Cold Cinema - Crisp restrained saturation, slate-blue shadows
+        vec3 mapped = agxTonemapLinear(c * 0.98);
+        vec3 shadowTint = vec3(0.88, 0.96, 1.08);
+        vec3 highTint   = vec3(1.02, 1.00, 0.97);
+        mapped *= mix(shadowTint, highTint, smoothstep(0.04, 0.72, luminance(mapped)));
+        mapped = pow(mapped, vec3(1.16));
+        mapped = adjustSaturation(mapped, 0.84);
         return saturate(mapped);
     #endif
 }
@@ -99,11 +100,10 @@ vec3 applyMicroSharpen(sampler2D tex, vec2 uv, vec2 texel, vec3 center, float st
 
     vec3 avg = 0.25 * (n + s + e + w);
     vec3 detail = center - avg;
-    // Clamp sharpening delta to prevent ringing halos on high-contrast silhouettes
     float lumaC = luminance(center);
-    vec3 maxDelta = vec3(max(0.08, lumaC * 0.35));
+    vec3 maxDelta = vec3(max(0.08, lumaC * 0.42));
     detail = clamp(detail, -maxDelta, maxDelta);
-    return max(center + detail * (strength * 1.15), vec3(0.0));
+    return max(center + detail * (strength * 1.45), vec3(0.0));
 }
 
 #endif

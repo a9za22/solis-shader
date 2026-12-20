@@ -6,7 +6,7 @@
 #include "/lib/common/noise.glsl"
 #include "/lib/common/space.glsl"
 
-// Screen-Space Raymarch Reflection (SSR) with binary refinement
+// High-Range Adaptive Screen-Space Reflection (SSR) with 5-step binary refinement
 // Returns vec4(reflectedColor.rgb, hitConfidence [0..1])
 vec4 traceScreenSpaceReflection(
     sampler2D colorTex,
@@ -19,13 +19,13 @@ vec4 traceScreenSpaceReflection(
     int frame,
     float roughness
 ) {
-    if (viewReflDir.z > 0.35) return vec4(0.0);
+    if (viewReflDir.z > 0.45) return vec4(0.0);
 
     vec3 startPos = viewPos + viewReflDir * 0.08;
     float jitter = temporalIGN(pixelPos, frame);
 
-    const int MAX_STEPS = 24;
-    float stepSize = 0.28 + roughness * 0.35;
+    const int MAX_STEPS = 36;
+    float stepSize = 0.22 + roughness * 0.25;
     vec3 currPos = startPos;
     vec3 prevPos = startPos;
 
@@ -34,7 +34,8 @@ vec4 traceScreenSpaceReflection(
 
     for (int i = 0; i < MAX_STEPS; i++) {
         prevPos = currPos;
-        currPos += viewReflDir * (stepSize * (1.0 + float(i) * 0.16) * (0.8 + 0.4 * jitter));
+        float stride = stepSize * (1.0 + float(i) * 0.22) * (0.78 + 0.44 * jitter);
+        currPos += viewReflDir * stride;
 
         vec3 screen = viewToScreen(currPos, proj);
         if (screen.x <= 0.002 || screen.x >= 0.998 || screen.y <= 0.002 || screen.y >= 0.998 || screen.z >= 0.9995 || screen.z <= 0.0) {
@@ -47,13 +48,15 @@ vec4 traceScreenSpaceReflection(
         vec3 sceneView = screenToView(vec3(screen.xy, sceneDepth), projInv);
         float depthDiff = sceneView.z - currPos.z; // View space Z is negative
 
-        if (depthDiff >= 0.0 && depthDiff < stepSize * (2.6 + float(i) * 0.35)) {
-            // 4-iteration binary refinement for razor-sharp shoreline reflections
+        if (depthDiff >= 0.0 && depthDiff < stride * 2.8 + 0.35) {
+            // 5-iteration binary search for razor-sharp shoreline & tree reflections
             vec3 lo = prevPos;
             vec3 hi = currPos;
-            for (int b = 0; b < 4; b++) {
+            hitUV = screen.xy;
+            for (int b = 0; b < 5; b++) {
                 vec3 mid = 0.5 * (lo + hi);
                 vec3 midScr = viewToScreen(mid, proj);
+                if (midScr.x <= 0.001 || midScr.x >= 0.999 || midScr.y <= 0.001 || midScr.y >= 0.999) break;
                 float midDepth = texture(depthTex, midScr.xy).r;
                 vec3 midScene = screenToView(vec3(midScr.xy, midDepth), projInv);
                 if (midScene.z - mid.z >= 0.0) {
@@ -70,9 +73,8 @@ vec4 traceScreenSpaceReflection(
 
     if (!hit) return vec4(0.0);
 
-    // Smooth fade near screen borders to avoid abrupt pop-in
     vec2 edgeDist = min(hitUV, 1.0 - hitUV);
-    float edgeFade = smoothstep(0.0, 0.10, min(edgeDist.x, edgeDist.y));
+    float edgeFade = smoothstep(0.0, 0.08, min(edgeDist.x, edgeDist.y));
     float roughFade = 1.0 - smoothstep(0.45, 0.85, roughness);
     float confidence = saturate(edgeFade * roughFade);
 
@@ -97,22 +99,18 @@ void applyRainPuddles(
     #else
         if (wetnessVal <= 0.01) return;
 
-        // Only outdoor upward-facing surfaces accumulate puddles (never interiors or vertical walls)
         float upwardMask = smoothstep(0.75, 0.94, geoNormalWorld.y);
         float outdoorMask = smoothstep(0.78, 0.96, skyLight);
         float wetMask = wetnessVal * upwardMask * outdoorMask;
         if (wetMask <= 0.01) return;
 
-        // Organic puddle distribution via 2D FBM noise
         float puddleNoise = fbm2D(worldPos.xz * 0.24, 3);
         float puddle = smoothstep(0.42, 0.68, puddleNoise) * wetMask;
 
-        // Damp porous stone darkens slightly while becoming glossier
-        albedo *= mix(1.0, 0.72, wetMask * 0.65);
-        smoothness = mix(smoothness, max(smoothness, 0.72), wetMask * 0.65);
-        smoothness = mix(smoothness, 0.96, puddle);
+        albedo *= mix(1.0, 0.68, wetMask * 0.65);
+        smoothness = mix(smoothness, max(smoothness, 0.74), wetMask * 0.65);
+        smoothness = mix(smoothness, 0.97, puddle);
 
-        // Flatten puddle water surface & inject subtle animated raindrop ripples
         if (puddle > 0.05) {
             vec3 flatN = vec3(0.0, 1.0, 0.0);
             if (rainVal > 0.05) {
@@ -123,7 +121,7 @@ void applyRainPuddles(
                 vec2 diff = local - (rnd - 0.5) * 0.45;
                 float r = length(diff);
                 float ring = sin((r - cycle * 0.48) * 38.0) * exp(-abs(r - cycle * 0.48) * 18.0) * (1.0 - cycle);
-                vec2 rippleGrad = safeNormalize(vec3(diff.x, 0.0, diff.y)).xz * ring * rainVal * 0.14;
+                vec2 rippleGrad = safeNormalize(vec3(diff.x, 0.0, diff.y)).xz * ring * rainVal * 0.16;
                 flatN = safeNormalize(vec3(rippleGrad.x, 1.0, rippleGrad.y));
             }
             perturbedNormalWorld = safeNormalize(mix(perturbedNormalWorld, flatN, puddle));

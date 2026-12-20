@@ -44,11 +44,15 @@ vec2 temporalNoise2D(vec2 pixelPos, int frame) {
     return vec2(n1, n2);
 }
 
-// Smooth 2D value noise
+// Quintic C2-continuous interpolation eliminates square grid creases in clouds & water
+vec2 quintic(vec2 f) { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }
+vec3 quintic(vec3 f) { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }
+
+// Smooth 2D value noise (quintic)
 float valueNoise2D(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 u = quintic(f);
     float a = hash12(i + vec2(0.0, 0.0));
     float b = hash12(i + vec2(1.0, 0.0));
     float c = hash12(i + vec2(0.0, 1.0));
@@ -56,11 +60,30 @@ float valueNoise2D(vec2 p) {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// Smooth 3D value noise
+// Smooth 2D Perlin gradient noise (organic billowy cloud macro structure)
+float gradNoise2D(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = quintic(f);
+
+    vec2 g00 = hash22(i + vec2(0.0, 0.0)) * 2.0 - 1.0;
+    vec2 g10 = hash22(i + vec2(1.0, 0.0)) * 2.0 - 1.0;
+    vec2 g01 = hash22(i + vec2(0.0, 1.0)) * 2.0 - 1.0;
+    vec2 g11 = hash22(i + vec2(1.0, 1.0)) * 2.0 - 1.0;
+
+    float d00 = dot(g00, f - vec2(0.0, 0.0));
+    float d10 = dot(g10, f - vec2(1.0, 0.0));
+    float d01 = dot(g01, f - vec2(0.0, 1.0));
+    float d11 = dot(g11, f - vec2(1.0, 1.0));
+
+    return mix(mix(d00, d10, u.x), mix(d01, d11, u.x), u.y) * 0.5 + 0.5;
+}
+
+// Smooth 3D value noise (quintic)
 float valueNoise3D(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
-    vec3 u = f * f * (3.0 - 2.0 * f);
+    vec3 u = quintic(f);
 
     float n000 = hash13(i + vec3(0.0, 0.0, 0.0));
     float n100 = hash13(i + vec3(1.0, 0.0, 0.0));
@@ -85,47 +108,59 @@ float valueNoise3D(vec3 p) {
 float fbm2D(vec2 p, int octaves) {
     float sum = 0.0;
     float amp = 0.5;
-    float freq = 1.0;
+    float norm = 0.0;
     for (int i = 0; i < 6; i++) {
         if (i >= octaves) break;
-        sum += amp * valueNoise2D(p * freq);
-        p = rot2D(0.57) * p + vec2(17.3, 9.1);
-        freq *= 2.03;
+        sum += amp * gradNoise2D(p);
+        norm += amp;
+        p = rot2D(0.62) * p * 2.04 + vec2(17.3, 9.1);
         amp *= 0.5;
     }
-    return sum;
+    return sum / max(norm, 1e-5);
 }
 
 float fbm3D(vec3 p, int octaves) {
     float sum = 0.0;
     float amp = 0.5;
-    float freq = 1.0;
+    float norm = 0.0;
     for (int i = 0; i < 5; i++) {
         if (i >= octaves) break;
-        sum += amp * valueNoise3D(p * freq);
-        freq *= 2.05;
+        sum += amp * valueNoise3D(p);
+        norm += amp;
+        p = p * 2.05 + vec3(13.1, 7.7, 19.3);
         amp *= 0.5;
     }
-    return sum;
+    return sum / max(norm, 1e-5);
 }
 
-// 2D Cellular / Worley distance for sunlit water caustics
-float worley2D(vec2 p) {
+// 2D Cellular / Worley F1 and F2-F1 edge distance for sharp sunlit water caustics
+vec2 worleyF1F2(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    float minDist = 1.0;
+    float f1 = 8.0;
+    float f2 = 8.0;
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             vec2 neighbor = vec2(float(x), float(y));
             vec2 pt = hash22(i + neighbor);
             vec2 diff = neighbor + pt - f;
-            minDist = min(minDist, dot(diff, diff));
+            float d = dot(diff, diff);
+            if (d < f1) {
+                f2 = f1;
+                f1 = d;
+            } else if (d < f2) {
+                f2 = d;
+            }
         }
     }
-    return sqrt(minDist);
+    return vec2(sqrt(f1), sqrt(f2));
 }
 
-// 3D Inverted Worley for billowy volumetric cumulus cloud edges
+float worley2D(vec2 p) {
+    return worleyF1F2(p).x;
+}
+
+// 3D Inverted Worley for puffy cauliflower volumetric cumulus domes
 float worley3D(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
