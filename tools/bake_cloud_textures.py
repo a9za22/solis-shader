@@ -2,16 +2,21 @@
 """
 RTX 4070 GPU 3D Seamless Tileable Cloud Volume Texture Baker (Nubis / HZD Standard)
 Generates two 100% original, seamlessly tileable 3D textures:
-  1. shaders/textures/cloud_shape3d.dat  (64x64x64 RGBA8):
-       R = Perlin-Worley Base Shape (puffy macro cumulus structure)
-       G = Inverted Worley FBM (period 8)
-       B = Inverted Worley FBM (period 16)
-       A = Inverted Worley FBM (period 32)
+  1. shaders/textures/cloud_shape3d.dat  (128x128x128 RGBA8):
+       R = Perlin-Worley Base Shape (bold convex macro cumulus structure)
+       G = Inverted Worley FBM (period 6, medium cumulus turrets)
+       B = Inverted Worley FBM (period 12, sculpted cauliflower puffs)
+       A = Inverted Worley FBM (period 24, fine billowing lobes)
   2. shaders/textures/cloud_detail3d.dat (32x32x32 RGBA8):
-       R = Inverted Worley (period 4)
-       G = Inverted Worley (period 8)
+       R = Inverted Worley FBM (period 4)
+       G = Inverted Worley FBM (period 8)
        B = Inverted Worley (period 16)
-       A = Seamless 3D Perlin Curl-Warp Noise (period 6)
+       A = Seamless 3D Perlin Curl-Warp Noise (period 4)
+  3. shaders/textures/cloud_weather2d.dat (512x512 RGBA8):
+       R = Smooth periodic Perlin FBM (period 3, macro weather fronts)
+       G = Smooth periodic Perlin FBM (period 4, cloud height/type map)
+       B = 5-octave Golden-Angle Anisotropic Domain-Warped Fibrous Cirrus
+       A = Seamless F2-F1 Voronoi water caustic filament tile (period 12)
 """
 
 from __future__ import annotations
@@ -120,15 +125,17 @@ void main() {
     vec3 uvw = vec3(vUV, uSliceZ);
     float pfbm = perlinFbm(uvw, 4.0);
     float w4   = worleyFbm(uvw, 4.0);
-    float w8   = worleyFbm(uvw, 8.0);
-    float w16  = worleyFbm(uvw, 16.0);
-    float w32  = worley3D(uvw, 32.0);
+    float w6   = worleyFbm(uvw, 6.0);
+    float w12  = worleyFbm(uvw, 12.0);
+    float w24  = worleyFbm(uvw, 24.0);
 
-    // Horizon Zero Dawn Perlin-Worley synthesis: puffy cumulus silhouettes with soft cohesion
-    float perlinWorley = remap(pfbm, 0.0, 1.0, w4 * 0.65, 1.0);
-    perlinWorley = clamp(mix(perlinWorley, w4, 0.35), 0.0, 1.0);
+    // High-contrast Schneider/Nubis Perlin-Worley synthesis spanning full [0..1]:
+    // pfbm provides broad coherent cloud masses; inverted w4 carves billowing spherical domes
+    float pStretched = clamp((pfbm - 0.5) * 2.1 + 0.5, 0.0, 1.0);
+    float rawPW = remap(pStretched, 0.0, 1.0, 0.0, 0.58) + remap(w4, 0.08, 0.90, 0.0, 0.56) - 0.08;
+    float perlinWorley = smoothstep(0.06, 0.94, clamp(rawPW, 0.0, 1.0));
 
-    fragColor = vec4(perlinWorley, w8, w16, w32);
+    fragColor = vec4(perlinWorley, w6, w12, w24);
 }
 """
 
@@ -138,8 +145,8 @@ void main() {
     float w4  = worleyFbm(uvw, 4.0);
     float w8  = worleyFbm(uvw, 8.0);
     float w16 = worley3D(uvw, 16.0);
-    float p6  = perlinFbm(uvw + vec3(0.17, 0.31, 0.53), 6.0);
-    fragColor = vec4(w4, w8, w16, p6);
+    float p4  = perlinFbm(uvw + vec3(0.17, 0.31, 0.53), 4.0);
+    fragColor = vec4(w4, w8, w16, p4);
 }
 """
 
@@ -164,17 +171,54 @@ float worley2DCaustic(vec2 uv, float period) {
     return clamp(exp(-(sqrt(f2) - sqrt(f1)) * 7.8), 0.0, 1.0);
 }
 
+// Seamless periodic 2D Perlin (evaluated via integer-periodic 3D slice)
+float perlin2DPeriodic(vec2 uv, float period, float zSeed) {
+    return perlin3D(vec3(fract(uv), zSeed), period);
+}
+
+// Seamless integer-matrix rotated 2D domain-warped fibrous cirrus octave
+float cirrusOctave(vec2 uv, float pX, float pY, float zSeed) {
+    vec2 u = fract(uv);
+    float x = perlin2DPeriodic(vec2(u.x, fract(u.y * (pY / pX))), pX, zSeed);
+    return x;
+}
+
 void main() {
     vec3 uvw = vec3(vUV, 0.25);
-    // R: Seamless multi-octave macro cloud coverage (replaces 7 runtime noise lookups!)
-    float cov = perlinFbm(uvw, 4.0);
+    // R: Seamless smooth multi-octave macro cloud coverage (wide dynamic range, balanced mean ~0.5)
+    float cov = clamp((perlinFbm(uvw, 3.0) - 0.5) * 1.85 + 0.5, 0.0, 1.0);
     // G: Independent cloud height/type map (stratocumulus -> towering cumulus congestus)
-    float ctype = perlinFbm(vec3(vUV + vec2(0.37, 0.61), 0.75), 3.0);
-    // B: Feathery directional high-altitude cirrus pattern
-    vec2 w = vec2(perlin3D(vec3(vUV, 0.1), 4.0) - 0.5, perlin3D(vec3(vUV, 0.6), 4.0) - 0.5) * 0.12;
-    vec2 stretch = fract(vec2(vUV.x * 1.0, vUV.y * 2.0) + w);
-    float cirrus = perlinFbm(vec3(stretch, 0.4), 6.0) * smoothstep(0.32, 0.72, perlin3D(vec3(vUV, 0.85), 3.0));
-    // A: Seamless sharp F2-F1 Voronoi water caustic filament tile (replaces 18-loop runtime Worley!)
+    float ctype = clamp((perlinFbm(vec3(fract(vUV + vec2(0.37, 0.61)), 0.75), 4.0) - 0.5) * 1.75 + 0.5, 0.0, 1.0);
+
+    // B: 5-octave Golden-Angle Anisotropic Domain-Warped Fibrous Cirrus (100% seamless!)
+    // Use 3-octave periodic domain warp so silk streaks twist organically without grid seams
+    vec2 warp = vec2(
+        perlin2DPeriodic(vUV, 2.0, 0.11) * 0.57 + perlin2DPeriodic(vUV, 4.0, 0.23) * 0.29 + perlin2DPeriodic(vUV, 8.0, 0.37) * 0.14 - 0.5,
+        perlin2DPeriodic(vUV, 2.0, 0.51) * 0.57 + perlin2DPeriodic(vUV, 4.0, 0.67) * 0.29 + perlin2DPeriodic(vUV, 8.0, 0.83) * 0.14 - 0.5
+    ) * 0.16;
+
+    // Combine 5 periodic integer-sheared anisotropic silk octaves (aspect ~1 : 2.6, golden-angle inspired shear)
+    vec2 wuv = fract(vUV + warp);
+    // Integer lattice shears guarantee exact 1.0-periodic wrapping across [0, 1]^2!
+    vec2 u0 = fract(vec2(wuv.x * 1.0 + wuv.y * 0.0, wuv.y * 2.0));
+    vec2 u1 = fract(vec2(wuv.x * 1.0 + wuv.y * 1.0, wuv.y * 3.0));
+    vec2 u2 = fract(vec2(wuv.x * 2.0 - wuv.y * 1.0, wuv.y * 4.0));
+    vec2 u3 = fract(vec2(wuv.x * 1.0 + wuv.y * 2.0, wuv.y * 5.0));
+    vec2 u4 = fract(vec2(wuv.x * 3.0 - wuv.y * 1.0, wuv.y * 6.0));
+
+    float f0 = perlin2DPeriodic(u0, 4.0, 0.15);
+    float f1 = perlin2DPeriodic(u1, 6.0, 0.29);
+    float f2 = perlin2DPeriodic(u2, 8.0, 0.43);
+    float f3 = perlin2DPeriodic(u3, 10.0, 0.61);
+    float f4 = perlin2DPeriodic(u4, 14.0, 0.79);
+
+    // Ridge-sharpen high octaves for crisp delicate horse-tail cirrus filaments
+    float fiber = f0 * 0.36 + f1 * 0.26 + f2 * 0.18 + (1.0 - abs(f3 * 2.0 - 1.0)) * 0.12 + (1.0 - abs(f4 * 2.0 - 1.0)) * 0.08;
+    // Macro clear-sky lane mask so cirrus forms sweeping graceful bands rather than uniform fog
+    float macroLane = smoothstep(0.36, 0.76, perlin2DPeriodic(fract(vUV + warp * 0.35), 2.0, 0.91));
+    float cirrus = clamp(pow(clamp((fiber - 0.30) / 0.52, 0.0, 1.0), 1.35) * macroLane * 1.55, 0.0, 1.0);
+
+    // A: Seamless sharp F2-F1 Voronoi water caustic filament tile
     float caustic = worley2DCaustic(vUV, 12.0);
     fragColor = vec4(cov, ctype, cirrus, caustic);
 }
@@ -237,7 +281,14 @@ def bake_volume(ctx: GLContext, fsh_src: str, size: int, out_path: Path, depth: 
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(bytes(all_bytes))
-    print(f"Baked {out_path.name}: {size}x{size}x{depth} RGBA8 ({len(all_bytes):,} bytes)")
+    # Print channel min/mean/max stats (sampled cleanly so even 8MB takes <50ms)
+    step = max(1, (size * size * depth) // 65536) * 4
+    ch_names = ("R", "G", "B", "A")
+    stats = []
+    for c_idx in range(4):
+        vals = all_bytes[c_idx::step]
+        stats.append(f"{ch_names[c_idx]}={min(vals)}/{sum(vals)/len(vals):.1f}/{max(vals)}")
+    print(f"Baked {out_path.name}: {size}x{size}x{depth} RGBA8 ({len(all_bytes):,} bytes) [{' '.join(stats)}]")
 
     ctx.glDeleteProgram(prog)
     ctx.glDeleteShader(vs)
@@ -248,9 +299,9 @@ def main() -> None:
     ctx = GLContext()
     print("GPU Baker:", ctx.info())
     try:
-        bake_volume(ctx, SHAPE_FSH, 64, OUT_TEX_DIR / "cloud_shape3d.dat", 64)
+        bake_volume(ctx, SHAPE_FSH, 128, OUT_TEX_DIR / "cloud_shape3d.dat", 128)
         bake_volume(ctx, DETAIL_FSH, 32, OUT_TEX_DIR / "cloud_detail3d.dat", 32)
-        bake_volume(ctx, WEATHER_2D_FSH, 256, OUT_TEX_DIR / "cloud_weather2d.dat", 1)
+        bake_volume(ctx, WEATHER_2D_FSH, 512, OUT_TEX_DIR / "cloud_weather2d.dat", 1)
     finally:
         ctx.close()
 

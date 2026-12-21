@@ -8,9 +8,9 @@ uniform sampler2D colortex0;
 uniform sampler2D colortex6;  // Temporal volumetric cloud history
 uniform sampler2D depthtex0;
 uniform sampler2D noisetex;
-uniform sampler3D colortex9;  // Pre-baked 64^3 3D Perlin-Worley cloud shape volume
+uniform sampler3D colortex9;  // Pre-baked 128^3 3D Perlin-Worley cloud shape volume
 uniform sampler3D colortex10; // Pre-baked 32^3 3D Worley cloud detail volume
-uniform sampler2D colortex11; // Pre-baked 256^2 Weather/Type/Cirrus/Caustics LUT
+uniform sampler2D colortex11; // Pre-baked 512^2 Weather/Type/Cirrus/Caustics LUT
 
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 gbufferProjectionInverse;
@@ -46,8 +46,8 @@ void main() {
         }
 
         float depth = textureLod(depthtex0, vTexCoord, 0.0).r;
-        // Fast sky-only early out for foreground terrain (< 320 blocks away never intersects 1100m clouds!)
-        if (depth < 0.99999) {
+        // Fast sky-only early out for foreground terrain when camera is below the cloud deck
+        if (depth < 0.99999 && cameraPosition.y < 480.0) {
             outColor = vec4(scene, 1.0);
             outCloudHistory = vec4(0.0, 0.0, 0.0, -1.0);
             return;
@@ -87,12 +87,12 @@ void main() {
                 noisetex, colortex11, colortex9, colortex10,
                 rayDir, cameraPosition, sunDir, moonDir,
                 4000.0, frameTimeCounter, rainStrength,
-                gl_FragCoord.xy, frameCounter
+                gl_FragCoord.xy, frameCounter >> 2
             );
 
             if (validHistory) {
                 float camMove = length(prevUV - vTexCoord);
-                float histW = mix(0.50, 0.15, saturate(camMove * 40.0));
+                float histW = mix(0.72, 0.10, saturate(camMove * 38.0));
                 finalClouds = mix(fresh, prevClouds, histW);
             } else {
                 finalClouds = fresh;

@@ -23,7 +23,7 @@ uniform sampler2D depthtex0;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowtex1;
 uniform sampler2D shadowcolor0;
-uniform sampler2D colortex11; // Pre-baked 256x256 Weather & Voronoi Caustics LUT
+uniform sampler2D colortex11; // Pre-baked 512x512 Weather/Cirrus/Caustics LUT
 
 uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;

@@ -46,7 +46,7 @@ def main() -> None:
     glEndQuery = proc(b"glEndQuery", None, ctypes.c_uint)
     glGetQueryObjectui64v = proc(b"glGetQueryObjectui64v", None, ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint64))
 
-    # Bind test textures (0=noisetex 256, 1=shape3d 64^3, 2=detail3d 32^3, 3=weather2d 256 if exists, 4=dummy scene/depth)
+    # Bind test textures (0=noisetex 256, 1=shape3d 128^3, 2=detail3d 32^3, 3=weather2d 512^2 if exists, 4=dummy scene/depth)
     rng = random.Random(7)
     noise_data = bytes(rng.randint(0, 255) for _ in range(256 * 256 * 4))
 
@@ -74,10 +74,10 @@ def main() -> None:
         glTexImage3D(0x806F, 0, 0x8058, size, size, size, 0, 0x1908, 0x1401, path.read_bytes())
 
     bind_tex2d(0, 256, 256, noise_data)
-    bind_tex3d(1, SHADERS / "textures/cloud_shape3d.dat", 64)
+    bind_tex3d(1, SHADERS / "textures/cloud_shape3d.dat", 128)
     bind_tex3d(2, SHADERS / "textures/cloud_detail3d.dat", 32)
     weather_path = SHADERS / "textures/cloud_weather2d.dat"
-    bind_tex2d(3, 256, 256, weather_path.read_bytes() if weather_path.is_file() else noise_data)
+    bind_tex2d(3, 512, 512, weather_path.read_bytes() if weather_path.is_file() else noise_data)
     bind_tex2d(4, 256, 256, noise_data)
 
     # Offscreen 1080p FBO
