@@ -343,6 +343,42 @@ void main() {{
     if t_ssr >= 0.6:
         raise RuntimeError(f"SSR perf regression FAILED: {t_ssr:.3f} ms >= 0.6 ms")
 
+    # Real-GPU End sky meridian (-X) & zenith pole continuity assertion
+    end_inc = expand_includes(SHADERS / "lib/atmosphere/end_sky.glsl", {"END_BLACKHOLE": "0"})
+    vs, vok, vlog = ctx.compile_shader(vsh, 0x8B31)
+    fs, fok, flog = ctx.compile_shader(f"""#version 330 core
+in vec2 vUV; out vec4 fragColor;
+uniform sampler2D colortex11;
+{end_inc}
+void main() {{
+    vec3 mA = evaluateEndNebula(colortex11, normalize(vec3(-1.0, 0.25, -0.001)), 12.0);
+    vec3 mB = evaluateEndNebula(colortex11, normalize(vec3(-1.0, 0.25,  0.001)), 12.0);
+    vec3 pA = evaluateEndNebula(colortex11, normalize(vec3( 0.001, 1.0, 0.0)), 12.0);
+    vec3 pB = evaluateEndNebula(colortex11, normalize(vec3(-0.001, 1.0, 0.0)), 12.0);
+    float meridianDiff = max(abs(mA.r - mB.r), max(abs(mA.g - mB.g), abs(mA.b - mB.b)));
+    float poleDiff     = max(abs(pA.r - pB.r), max(abs(pA.g - pB.g), abs(pA.b - pB.b)));
+    fragColor = vec4(meridianDiff, poleDiff, 0.0, 1.0);
+}}
+""", 0x8B30)
+    if not vok or not fok:
+        raise RuntimeError(f"End sky seam check compile error:\n{vlog}\n{flog}")
+    prog = ctx.glCreateProgram()
+    ctx.glAttachShader(prog, vs)
+    ctx.glAttachShader(prog, fs)
+    ctx.glLinkProgram(prog)
+    glUseProgram(prog)
+    glUniform1i(glGetUniformLocation(prog, b"colortex11"), 3)
+    gl.glDrawArrays(0x0004, 0, 3)
+    gl.glFinish()
+    epx = (ctypes.c_float * 4)()
+    gl.glReadPixels(W // 2, H // 2, 1, 1, 0x1908, 0x1406, epx)
+    ctx.glDeleteProgram(prog)
+    ctx.glDeleteShader(vs)
+    ctx.glDeleteShader(fs)
+    print(f"  [ASSERT] End sky continuity: meridianDiff={epx[0]:.6f}, poleDiff={epx[1]:.6f} (limit < 0.02)")
+    if epx[0] >= 0.02 or epx[1] >= 0.02:
+        raise RuntimeError(f"End sky seam check FAILED: meridianDiff={epx[0]}, poleDiff={epx[1]}")
+
     ctx.close()
 
 

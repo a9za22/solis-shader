@@ -25,6 +25,16 @@ vec3 getEndAmbientLighting(vec3 normalWorld) {
     return nebAmb + keyCol * (0.24 + 0.76 * ndotl) + rimGlow;
 }
 
+// Seamless 3D triplanar sampling on the unit sphere (zero atan meridian seam, zero polar pinch!)
+vec3 sampleEndTriplanar(sampler2D tex, vec3 dir, float scale, vec2 drift) {
+    vec3 w = pow(abs(dir), vec3(4.0));
+    w /= max(w.x + w.y + w.z, 1e-5);
+    vec3 sx = textureLod(tex, dir.yz * scale + drift, 0.0).rgb;
+    vec3 sy = textureLod(tex, dir.zx * scale + drift * 1.13 + vec2(0.37, 0.19), 0.0).rgb;
+    vec3 sz = textureLod(tex, dir.xy * scale + drift * 0.87 + vec2(0.71, 0.53), 0.0).rgb;
+    return sx * w.x + sy * w.y + sz * w.z;
+}
+
 // Velvety Deep-Space Nebula & Multi-Tint Starfield using pre-baked smooth Perlin FBM (colortex11)
 vec3 evaluateEndNebula(sampler2D smoothNoiseTex, vec3 dir, float time) {
     vec3 d = safeNormalize(dir);
@@ -34,15 +44,15 @@ vec3 evaluateEndNebula(sampler2D smoothNoiseTex, vec3 dir, float time) {
     vec3 galAxis = safeNormalize(vec3(0.28, 0.78, 0.55));
     float galPlane = exp(-pow2(dot(d, galAxis) * 3.2));
 
-    float ang = atan(d.z, d.x) * (0.5 * INV_PI) + time * 0.0004;
-    float lat = d.y * 0.5 + 0.5;
-    vec2 uv1 = vec2(ang * 1.5, lat * 1.2);
-    vec2 uv2 = vec2(ang * 3.0 + 0.27, lat * 2.4 - 0.19);
-
-    // Silky smooth Perlin FBM nebula clouds (zero static snow!)
-    float n1 = textureLod(smoothNoiseTex, uv1, 0.0).r;
-    float n2 = textureLod(smoothNoiseTex, uv2 + vec2(n1 * 0.14), 0.0).g;
-    float wisp = textureLod(smoothNoiseTex, uv2 * 1.6 - vec2(n2 * 0.10), 0.0).b;
+    // Seamless domain-warped 3D triplanar nebula clouds (zero static snow, zero meridian seam, zero pole pinch!)
+    vec3 rotD = d;
+    rotD.xz = rot2D(time * 0.0025) * rotD.xz;
+    vec3 s1 = sampleEndTriplanar(smoothNoiseTex, rotD, 0.52, vec2(0.0));
+    float n1 = s1.r;
+    vec3 warpD = safeNormalize(rotD + (s1 - 0.5) * 0.34);
+    vec3 s2 = sampleEndTriplanar(smoothNoiseTex, warpD, 1.08, vec2(0.27, -0.19));
+    float n2 = s2.g;
+    float wisp = s2.b;
 
     vec3 deepVoid   = vec3(0.004, 0.003, 0.011);
     vec3 indigoNeb  = vec3(0.055, 0.028, 0.165) * smoothstep(0.34, 0.76, n1);

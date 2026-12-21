@@ -44,11 +44,17 @@ vec3 evaluateNetherSky(sampler2D smoothNoiseTex, vec3 rayDir, vec3 vanillaFogCol
     vec3 deepCeiling = env * 0.22 + vec3(0.015, 0.005, 0.006);
     vec3 moltenBand  = env * 1.15 + vec3(0.45, 0.09, 0.015) * float(NETHER_LAVA_GLOW);
 
-    // Smooth billowing volcanic ash clouds (2 hardware Perlin FBM taps, zero grain!)
-    vec2 uv1 = vec2(atan(rd.z, rd.x) * (0.5 * INV_PI) * 2.0, rd.y * 0.75 - time * 0.012);
-    vec2 uv2 = uv1 * 2.2 + vec2(0.37, -time * 0.022);
-    float s1 = textureLod(smoothNoiseTex, uv1, 0.0).r;
-    float s2 = textureLod(smoothNoiseTex, uv2, 0.0).g;
+    // Seamless 3D triplanar volcanic ash clouds (2 octaves, zero atan seam, zero polar pinch!)
+    vec3 tw = pow(abs(rd), vec3(4.0));
+    tw /= max(tw.x + tw.y + tw.z, 1e-5);
+    vec2 d1 = vec2(0.0, -time * 0.012);
+    vec2 d2 = vec2(0.37, -time * 0.022);
+    float s1 = textureLod(smoothNoiseTex, rd.yz * 0.65 + d1, 0.0).r * tw.x
+             + textureLod(smoothNoiseTex, rd.zx * 0.65 + d1.yx + vec2(0.19, 0.31), 0.0).r * tw.y
+             + textureLod(smoothNoiseTex, rd.xy * 0.65 + d1 + vec2(0.53, 0.71), 0.0).r * tw.z;
+    float s2 = textureLod(smoothNoiseTex, rd.yz * 1.35 + d2, 0.0).g * tw.x
+             + textureLod(smoothNoiseTex, rd.zx * 1.35 + d2.yx + vec2(0.41, 0.17), 0.0).g * tw.y
+             + textureLod(smoothNoiseTex, rd.xy * 1.35 + d2 + vec2(0.29, 0.61), 0.0).g * tw.z;
     float smoke = smoothstep(0.28, 0.78, s1 * 0.65 + s2 * 0.35);
 
     vec3 bg = mix(moltenBand * 0.75, deepCeiling, grad);
