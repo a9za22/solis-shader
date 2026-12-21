@@ -176,7 +176,7 @@ void main() {{
     mat4 projInv = inverse(proj);
     vec3 vp = vec3((vUV - 0.5) * 10.0, -8.0);
     vec3 vr = normalize(vec3(0.15, 0.25, -0.95));
-    fragColor = traceScreenSpaceReflection(dummyTex, dummyTex, vp, vr, proj, projInv, gl_FragCoord.xy, 1, 0.05);
+    fragColor = traceScreenSpaceReflection(dummyTex, dummyTex, vp, vr, vec3(0.0, 0.0, 1.0), proj, projInv, gl_FragCoord.xy, 1, 0.05);
 }}
 """)
 
@@ -241,6 +241,107 @@ void main() {{
     print(f"  [ASSERT] fastViewZ(depth={d_val:.6f}) = {vz:.6f} (expected -10.0, err={err_val:.6f})")
     if err_val >= 1e-3:
         raise RuntimeError(f"fastViewZ FAILED: got {vz}, expected -10.0 (err={err_val})")
+
+    # Real-GPU SSR anti-banding assertion: angled vertical iron block over horizontal floor at y=-1.0m
+    # Wall plane passes through (0.5, 0, -2.5) with normal facing left-and-camera so reflected ray travels into visible floor!
+    # Normal geoN = normalize(-0.85, 0.0, 0.52), mirror sits at x in [-0.6, 1.8], y in [-1.0, 0.0]
+    tw, th = 320, 180
+    proj_py = (1.2, 2.1, -1.001, -0.1)
+    px_s, py_s, A_p, B_p = proj_py
+    def z_to_depth(vz: float) -> float:
+        return ((A_p * vz + B_p) / (-vz)) * 0.5 + 0.5
+    wall_p0 = (0.5, 0.0, -2.5)
+    gn_len = (0.85**2 + 0.52**2) ** 0.5
+    gn = (-0.85 / gn_len, 0.0, 0.52 / gn_len)
+    depth_buf = (ctypes.c_float * (tw * th))()
+    color_buf = (ctypes.c_float * (tw * th * 4))()
+    for iy in range(th):
+        ndc_y = (iy + 0.5) / th * 2.0 - 1.0
+        for ix in range(tw):
+            ndc_x = (ix + 0.5) / tw * 2.0 - 1.0
+            rx, ry, rz = ndc_x / px_s, ndc_y / py_s, -1.0
+            t_floor = (-1.0 / ry) if ry < -1e-4 else 1e9
+            denom = rx * gn[0] + ry * gn[1] + rz * gn[2]
+            t_wall = 1e9
+            if denom < -1e-4:
+                tw_cand = (wall_p0[0] * gn[0] + wall_p0[1] * gn[1] + wall_p0[2] * gn[2]) / denom
+                if tw_cand > 0.2:
+                    wx, wy, wz = rx * tw_cand, ry * tw_cand, rz * tw_cand
+                    if -1.0 <= wy <= 0.2 and wz < -1.0 and wz > -5.0 and wx > -0.2:
+                        t_wall = tw_cand
+            t_hit = min(t_floor, t_wall)
+            is_floor = (t_floor < t_wall and t_floor < 40.0)
+            vz = rz * t_hit if t_hit < 40.0 else -1e4
+            d_val = z_to_depth(vz) if t_hit < 40.0 else 1.0
+            idx = iy * tw + ix
+            depth_buf[idx] = d_val
+            c_idx = idx * 4
+            color_buf[c_idx + 0] = 0.2 if is_floor else 0.7
+            color_buf[c_idx + 1] = 0.8 if is_floor else 0.7
+            color_buf[c_idx + 2] = 0.2 if is_floor else 0.7
+            color_buf[c_idx + 3] = 1.0
+
+    t_depth = ctypes.c_uint(0)
+    gl.glGenTextures(1, ctypes.byref(t_depth))
+    glActiveTexture(0x84C6)
+    gl.glBindTexture(0x0DE1, t_depth.value)
+    gl.glTexParameteri(0x0DE1, 0x2800, 0x2600)
+    gl.glTexParameteri(0x0DE1, 0x2801, 0x2600)
+    gl.glTexParameteri(0x0DE1, 0x2802, 0x812F)
+    gl.glTexParameteri(0x0DE1, 0x2803, 0x812F)
+    gl.glTexImage2D(0x0DE1, 0, 0x81A6, tw, th, 0, 0x1902, 0x1406, depth_buf)  # DEPTH_COMPONENT24
+
+    t_col = ctypes.c_uint(0)
+    gl.glGenTextures(1, ctypes.byref(t_col))
+    glActiveTexture(0x84C7)
+    gl.glBindTexture(0x0DE1, t_col.value)
+    gl.glTexParameteri(0x0DE1, 0x2800, 0x2601)
+    gl.glTexParameteri(0x0DE1, 0x2801, 0x2601)
+    gl.glTexParameteri(0x0DE1, 0x2802, 0x812F)
+    gl.glTexParameteri(0x0DE1, 0x2803, 0x812F)
+    gl.glTexImage2D(0x0DE1, 0, 0x881A, tw, th, 0, 0x1908, 0x1406, color_buf)
+
+    # Render 24 vertical samples along the angled iron block face (x=0.5, z=-2.5, y in [-0.92, -0.25])
+    vs, vok, vlog = ctx.compile_shader(vsh, 0x8B31)
+    fs, fok, flog = ctx.compile_shader(f"""#version 330 core
+in vec2 vUV; out vec4 fragColor;
+uniform sampler2D sColor; uniform sampler2D sDepth;
+{ssr_inc}
+void main() {{
+    mat4 proj = mat4(1.2,0,0,0, 0,2.1,0,0, 0,0,-1.001,-1.0, 0,0,-0.1,0);
+    mat4 projInv = inverse(proj);
+    int idx = int(gl_FragCoord.x) % 24;
+    float y = mix(-0.92, -0.48, float(idx) / 23.0);
+    vec3 vp = vec3(0.5, y, -2.5);
+    vec3 V = normalize(-vp);
+    vec3 geoN = normalize(vec3(-0.85, 0.0, 0.52));
+    vec3 vr = reflect(-V, geoN);
+    fragColor = traceScreenSpaceReflection(sColor, sDepth, vp, vr, geoN, proj, projInv, vec2(float(idx) * 13.0, 7.0), 1, 0.12);
+}}
+""", 0x8B30)
+    if not vok or not fok:
+        raise RuntimeError(f"SSR anti-banding test compile error:\n{vlog}\n{flog}")
+    prog = ctx.glCreateProgram()
+    ctx.glAttachShader(prog, vs)
+    ctx.glAttachShader(prog, fs)
+    ctx.glLinkProgram(prog)
+    glUseProgram(prog)
+    glUniform1i(glGetUniformLocation(prog, b"sColor"), 7)
+    glUniform1i(glGetUniformLocation(prog, b"sDepth"), 6)
+    gl.glDrawArrays(0x0004, 0, 3)
+    gl.glFinish()
+    row = (ctypes.c_float * (24 * 4))()
+    gl.glReadPixels(0, 0, 24, 1, 0x1908, 0x1406, row)
+    ctx.glDeleteProgram(prog)
+    ctx.glDeleteShader(vs)
+    ctx.glDeleteShader(fs)
+    hits = [row[i * 4 + 3] for i in range(24)]
+    hit_count = sum(1 for a in hits if a > 0.5)
+    print(f"  [ASSERT] SSR floor-reflection continuity: {hit_count}/24 rows hit (min_conf={min(hits):.3f}, t_ssr={t_ssr:.3f} ms)")
+    if hit_count < 22:
+        raise RuntimeError(f"SSR anti-banding FAILED: only {hit_count}/24 continuous hits! conf={hits}")
+    if t_ssr >= 0.6:
+        raise RuntimeError(f"SSR perf regression FAILED: {t_ssr:.3f} ms >= 0.6 ms")
 
     ctx.close()
 

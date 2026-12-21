@@ -36,30 +36,33 @@ void detectEntityAutoPBR(vec3 colSrgb, int entId, out float smoothness, out floa
     }
 
     // Diamond / Aqua crystal armor
-    bool isDiamond   = (colSrgb.b > colSrgb.r * 1.38 && colSrgb.g > colSrgb.r * 1.25 && maxC > 0.35);
+    bool isDiamond   = (colSrgb.b > colSrgb.r * 1.32 && colSrgb.g > colSrgb.r * 1.20 && maxC > 0.32);
     // Gold armor / trims
-    bool isGold      = (colSrgb.r > colSrgb.b * 1.65 && colSrgb.g > colSrgb.b * 1.35 && maxC > 0.45);
-    // Iron / Chainmail / Steel armor (excludes armor-stand stone base <0.56 and pure white wool >0.90)
-    bool isIron      = (sat < 0.12 && maxC > 0.56 && maxC < 0.90);
+    bool isGold      = (colSrgb.r > colSrgb.b * 1.60 && colSrgb.g > colSrgb.b * 1.32 && maxC > 0.42);
+    // Iron / Chainmail / Steel armor (captures both bright steel highlights and darker plates)
+    bool isIron      = (sat < 0.11 && maxC > 0.44 && maxC <= 0.98);
     // Netherite forged armor
-    bool isNetherite = (sat < 0.18 && maxC > 0.14 && maxC <= 0.38);
-    // Copper / Emerald / Amethyst trims
-    bool isGemOrCopper = (sat > 0.38 && maxC > 0.35);
+    bool isNetherite = (sat < 0.18 && maxC > 0.14 && maxC <= 0.44);
+    // Emerald / Amethyst / Copper trims (strictly excludes armor-stand warm brown wood)
+    bool isEmerald   = (colSrgb.g > colSrgb.r * 1.30 && colSrgb.g > colSrgb.b * 1.25 && maxC > 0.30);
+    bool isAmethyst  = (colSrgb.r > colSrgb.g * 1.20 && colSrgb.b > colSrgb.g * 1.20 && maxC > 0.30);
+    bool isCopper    = (colSrgb.r > colSrgb.b * 1.65 && colSrgb.g < colSrgb.r * 0.76 && maxC > 0.40);
+    bool isGemOrCopper = isEmerald || isAmethyst || isCopper;
 
     if (isDiamond) {
-        smoothness = 0.82;
-        f0 = 0.92;
+        smoothness = clamp(0.82 + maxC * 0.10, 0.82, 0.92);
+        f0 = 0.93;
     } else if (isGold) {
-        smoothness = 0.84;
-        f0 = 0.94;
+        smoothness = clamp(0.84 + maxC * 0.08, 0.84, 0.92);
+        f0 = 0.95;
     } else if (isIron) {
-        smoothness = 0.78;
-        f0 = 0.92;
+        smoothness = clamp(0.76 + (maxC - 0.44) * 0.28, 0.76, 0.91);
+        f0 = 0.93;
     } else if (isNetherite) {
-        smoothness = 0.68;
-        f0 = 0.90;
-    } else if (isGemOrCopper) {
         smoothness = 0.72;
+        f0 = 0.91;
+    } else if (isGemOrCopper) {
+        smoothness = 0.78;
         f0 = 0.90;
     } else {
         smoothness = 0.16;

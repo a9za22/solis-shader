@@ -87,7 +87,7 @@ PBRMaterial decodeMaterial(
                 mat.f0            = 0.035;
                 mat.porosityOrSSS = 0.55; // Crisp snow translucency
             } else if (matId == MAT_METAL) {
-                bumpMul *= 0.30;
+                bumpMul *= 0.12;
                 mat.smoothness    = 0.74 + 0.18 * luma;
                 mat.f0            = 0.92; // LabPBR metallic flag
                 mat.porosityOrSSS = 0.0;

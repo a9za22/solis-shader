@@ -79,7 +79,9 @@ void main() {
             vec3 deepFallback = mix(vec3(0.008, 0.032, 0.058), vec3(0.035, 0.195, 0.275), smoothstep(-0.1, 0.25, sunDir.y));
             vec3 tirColor = deepFallback;
             #if WATER_SSR == 1
-                vec4 underSSR = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
+                vec3 faceGeoN = (dot(vGeoNormalWorld, V) < 0.0) ? -vGeoNormalWorld : vGeoNormalWorld;
+                vec3 viewGeoN = safeNormalize(mat3(gbufferModelView) * faceGeoN);
+                vec4 underSSR = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
                 tirColor = mix(deepFallback, underSSR.rgb * 1.15, underSSR.a);
             #endif
 
@@ -138,7 +140,9 @@ void main() {
         vec3 reflection = skyRefl;
         #if WATER_SSR == 1
             vec3 viewReflDir = safeNormalize(mat3(gbufferModelView) * R);
-            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
+            vec3 faceGeoN = (dot(vGeoNormalWorld, V) < 0.0) ? -vGeoNormalWorld : vGeoNormalWorld;
+            vec3 viewGeoN = safeNormalize(mat3(gbufferModelView) * faceGeoN);
+            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
             reflection = mix(skyRefl, ssr.rgb, ssr.a);
         #endif
 
@@ -203,7 +207,8 @@ void main() {
         vec3 reflection = skyRefl;
         #if WATER_SSR == 1 || SSR_ENABLED == 1
             vec3 viewReflDir = safeNormalize(mat3(gbufferModelView) * R);
-            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, (vMatId == MAT_ICE) ? 0.10 : 0.02);
+            vec3 viewGeoN = safeNormalize(mat3(gbufferModelView) * N);
+            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, (vMatId == MAT_ICE) ? 0.10 : 0.02);
             reflection = mix(skyRefl, ssr.rgb, ssr.a);
         #endif
 

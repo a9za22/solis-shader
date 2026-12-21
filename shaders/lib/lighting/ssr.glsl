@@ -15,17 +15,19 @@ vec4 traceScreenSpaceReflection(
     sampler2D depthTex,
     vec3 viewPos,
     vec3 viewReflDir,
+    vec3 viewGeoNormal,
     mat4 proj,
     mat4 projInv,
     vec2 pixelPos,
     int frame,
     float roughness
 ) {
-    if (viewReflDir.z > 0.45) return vec4(0.0);
+    if (viewReflDir.z > 0.55) return vec4(0.0);
 
-    // Project start and end point into screen space ONCE outside the loop!
-    vec3 startView = viewPos + viewReflDir * (0.08 + abs(viewPos.z) * 0.015);
-    float maxRayDist = min(abs(viewPos.z) * 4.5 + 32.0, 120.0);
+    // Offset ray origin along geometric normal to avoid grazing self-intersection
+    float viewDist = abs(viewPos.z);
+    vec3 startView = viewPos + viewGeoNormal * (0.035 + viewDist * 0.008) + viewReflDir * 0.015;
+    float maxRayDist = min(viewDist * 5.0 + 36.0, 140.0);
     // Clamp ray so it never crosses camera near plane (z = -0.05)
     if (viewReflDir.z > 0.001) {
         maxRayDist = min(maxRayDist, (-0.06 - startView.z) / viewReflDir.z);
@@ -44,79 +46,84 @@ vec4 traceScreenSpaceReflection(
 
     bool skipHandDepth = (startScr.z >= 0.565);
 
-    const int MAX_STEPS = 24;
+    const int MAX_STEPS = 32;
     float jitter = temporalIGN(pixelPos, frame);
 
     bool hit = false;
     vec2 hitUV = vec2(0.0);
-    float hitRayZ = 0.0;
-    float hitThickness = 0.18;
     float prevT = 0.0;
     float currT = 0.0;
     float prevDiff = -1.0;
+    float prevRayZ = startView.z;
 
-    // Non-linear quadratic t-schedule with strict front-to-back sign-crossing check
-    // Prevents reflecting background grass/terrain sitting directly behind thin vertical armor/glass!
+    // Smooth non-linear t-schedule; refine BEFORE tight thickness check to eliminate zebra banding!
     for (int i = 1; i <= MAX_STEPS; i++) {
         prevT = currT;
-        float fi = (float(i) - 0.5 + jitter * 0.7) / float(MAX_STEPS);
-        currT = fi * fi;
+        float fi = (float(i) - 1.0 + 0.15 + jitter * 0.85) / float(MAX_STEPS);
+        currT = fi * (0.28 + 0.72 * fi);
 
         vec3 scr = startScr + deltaScr * currT;
         if (scr.x <= 0.002 || scr.x >= 0.998 || scr.y <= 0.002 || scr.y >= 0.998 || scr.z >= 0.9995 || scr.z <= 0.0) {
             break;
         }
-        if (length(scr.xy - startScr.xy) <= 0.002) continue;
+        float rayZ = fastViewZ(scr.z, proj);
+        if (length(scr.xy - startScr.xy) <= 0.0025) {
+            prevRayZ = rayZ;
+            continue;
+        }
 
         float sceneDepth = textureLod(depthTex, scr.xy, 0.0).r;
         if (sceneDepth >= 0.9999 || (skipHandDepth && sceneDepth < 0.565)) {
             prevDiff = -1.0;
+            prevRayZ = rayZ;
             continue;
         }
 
-        float rayZ   = fastViewZ(scr.z, proj);
         float sceneZ = fastViewZ(sceneDepth, proj);
         float diff   = sceneZ - rayZ; // View Z is negative; sceneZ > rayZ means ray went behind surface
 
-        float thickness = max(0.16, abs(rayZ) * 0.045);
-        if (prevDiff < 0.0 && diff > 0.025 && diff < thickness) {
-            // 4-step binary refinement in screen space (0 matrix multiplies!)
+        float stepDepthDelta = abs(rayZ - prevRayZ);
+        float coarseMaxDiff = max(0.85, stepDepthDelta * 2.4 + abs(rayZ) * 0.14);
+        if (prevDiff < 0.0 && diff > 0.0 && diff < coarseMaxDiff) {
+            // 5-step binary refinement in screen space (0 matrix multiplies!)
             float lo = prevT;
             float hi = currT;
-            hitUV = scr.xy;
-            hitRayZ = rayZ;
-            hitThickness = thickness;
-            for (int b = 0; b < 4; b++) {
+            vec2 bestUV = scr.xy;
+            float bestRayZ = rayZ;
+            for (int b = 0; b < 5; b++) {
                 float mid = 0.5 * (lo + hi);
                 vec3 mScr = startScr + deltaScr * mid;
                 float mDepth = textureLod(depthTex, mScr.xy, 0.0).r;
+                float mRayZ = fastViewZ(mScr.z, proj);
                 if (mDepth < 0.9999 && (!skipHandDepth || mDepth >= 0.565) &&
-                    (fastViewZ(mDepth, proj) - fastViewZ(mScr.z, proj)) >= 0.0) {
+                    (fastViewZ(mDepth, proj) - mRayZ) >= 0.0) {
                     hi = mid;
-                    hitUV = mScr.xy;
-                    hitRayZ = fastViewZ(mScr.z, proj);
+                    bestUV = mScr.xy;
+                    bestRayZ = mRayZ;
                 } else {
                     lo = mid;
                 }
             }
-            hit = true;
-            break;
+            float refinedDepth = textureLod(depthTex, bestUV, 0.0).r;
+            float refinedDiff = fastViewZ(refinedDepth, proj) - bestRayZ;
+            float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
+            if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&
+                refinedDiff >= -0.05 && refinedDiff <= fineThickness) {
+                hit = true;
+                hitUV = bestUV;
+                break;
+            }
         }
         prevDiff = diff;
+        prevRayZ = rayZ;
     }
 
     if (!hit) return vec4(0.0);
 
-    // Final silhouette depth verification eliminates bleeding halo outlines around foreground geometry
-    float finalDepth = textureLod(depthTex, hitUV, 0.0).r;
-    if (finalDepth >= 0.9999 || (skipHandDepth && finalDepth < 0.565)) return vec4(0.0);
-    float finalDiff = fastViewZ(finalDepth, proj) - hitRayZ;
-    if (finalDiff < -0.06 || finalDiff > hitThickness * 1.15) return vec4(0.0);
-
     vec2 edgeDist = min(hitUV, 1.0 - hitUV);
     float edgeFade = smoothstep(0.0, 0.08, min(edgeDist.x, edgeDist.y));
     float roughFade = 1.0 - smoothstep(0.45, 0.85, roughness);
-    float dirFade = 1.0 - smoothstep(0.15, 0.45, viewReflDir.z);
+    float dirFade = 1.0 - smoothstep(0.20, 0.55, viewReflDir.z);
     float confidence = saturate(edgeFade * roughFade * dirFade);
 
     vec3 reflCol = textureLod(colorTex, hitUV, 0.0).rgb;
