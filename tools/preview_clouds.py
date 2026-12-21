@@ -8,6 +8,7 @@ and performs genuine 4-frame linear HDR temporal accumulation matching in-game c
 from __future__ import annotations
 
 import ctypes
+import os
 import random
 import struct
 import zlib
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from glsl_compile_test import GLContext, expand_includes, SHADERS
 
-OUT_DIR = Path(r"C:\Users\1\.gemini\antigravity\brain\f06adbb6-6d53-4fda-b829-16bbda3ce020\scratch")
+OUT_DIR = Path(os.environ.get("SOLIS_PREVIEW_OUT", str(Path(__file__).resolve().parent.parent / "dist" / "previews")))
 
 
 def write_png(path: Path, w: int, h: int, rgb_bytes: bytes) -> None:

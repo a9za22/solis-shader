@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import os
 from ctypes import wintypes
 import re
 import struct
@@ -21,7 +22,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-LOG_PATH = Path(r"E:\mc\profiles\XPlus PerioTable v7.3.7\logs\latest.log")
+LOG_PATH = Path(os.environ["SOLIS_MC_LOG"]) if os.environ.get("SOLIS_MC_LOG") else None
 
 # --- Win32 constants ---
 WM_INPUTLANGCHANGEREQUEST = 0x0050
@@ -156,7 +157,7 @@ def find_mc_window() -> tuple[int, str]:
             buf = ctypes.create_unicode_buffer(512)
             user32.GetWindowTextW(hwnd, buf, 512)
             t = buf.value
-            if re.search(r"XPlus|PerioTable|Fabric Loader|Minecraft\s+\d", t) and not re.search(r"Antigravity|工作区", t):
+            if re.search(r"Minecraft|Fabric Loader|NeoForge|Forge", t) and not re.search(r"Visual Studio Code|PowerShell|Terminal", t):
                 found.append((hwnd, t))
                 return False
         return True
@@ -328,8 +329,8 @@ def send_cmd(hwnd: int, cmd: str, wait_after: float = 0.35) -> None:
 
 
 def print_recent_log(since_size: int) -> None:
-    if not LOG_PATH.is_file():
-        print("[WARN] Log not found:", LOG_PATH)
+    if not LOG_PATH or not LOG_PATH.is_file():
+        print("[INFO] Log path not configured or not found (set SOLIS_MC_LOG to tail latest.log).")
         return
     data = LOG_PATH.read_bytes()
     chunk = data[since_size:] if since_size < len(data) else b""
@@ -400,7 +401,7 @@ def main() -> None:
     elif args.action == "cmd":
         send_cmd(hwnd, args.text, args.wait)
     elif args.action == "reload":
-        sz = LOG_PATH.stat().st_size if LOG_PATH.is_file() else 0
+        sz = LOG_PATH.stat().st_size if (LOG_PATH and LOG_PATH.is_file()) else 0
         focus_window(hwnd)
         tap_key("r", 0.08)
         time.sleep(args.wait)

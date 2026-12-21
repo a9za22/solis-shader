@@ -1,19 +1,39 @@
 ﻿param(
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    [string[]]$Targets = @()
 )
 
 $ErrorActionPreference = "Stop"
-$SourceDir = "D:\mc-shaders\SolisShader"
-$Targets = @(
-    "E:\mc\profiles\XPlus PerioTable v7.3.7\shaderpacks\SolisShader",
-    "E:\mc\profiles\乌托邦探险之旅3.5.2\shaderpacks\SolisShader"
-)
+$SourceDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+
+$RawTargets = @()
+if ($Targets.Count -gt 0) {
+    $RawTargets = $Targets | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+} elseif (-not [string]::IsNullOrWhiteSpace($env:SOLIS_MC_PROFILES)) {
+    $RawTargets = $env:SOLIS_MC_PROFILES -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+}
+
+if ($RawTargets.Count -eq 0) {
+    Write-Host "[INFO] No Minecraft instance paths configured."
+    Write-Host "Usage: pwsh -File .\tools\deploy.ps1 -Targets '<mc-profile-dir>'"
+    Write-Host "   or: `$env:SOLIS_MC_PROFILES = '<profile1>;<profile2>'"
+    exit 0
+}
+
+$ResolvedTargets = foreach ($entry in $RawTargets) {
+    $trimmed = $entry.TrimEnd('\', '/')
+    if ($trimmed -match '[\\/]shaderpacks[\\/]SolisShader$') {
+        $trimmed
+    } else {
+        Join-Path $trimmed "shaderpacks\SolisShader"
+    }
+}
 
 if (-not (Test-Path "$SourceDir\shaders\shaders.properties")) {
     throw "Source shader directory invalid: $SourceDir"
 }
 
-foreach ($Target in $Targets) {
+foreach ($Target in $ResolvedTargets) {
     $Parent = Split-Path -Parent $Target
     if (-not (Test-Path $Parent)) {
         Write-Warning "Skipping missing shaderpacks directory: $Parent"

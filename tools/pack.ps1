@@ -1,9 +1,9 @@
 ﻿param(
-    [string]$Version = "1.0.0"
+    [string]$Version = "1.13.0"
 )
 
 $ErrorActionPreference = "Stop"
-$Root = "D:\mc-shaders\SolisShader"
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $DistDir = Join-Path $Root "dist"
 $ZipPath = Join-Path $DistDir "SolisShader-v$Version.zip"
 

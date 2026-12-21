@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$OutPath = "C:\Users\1\.gemini\antigravity\brain\f06adbb6-6d53-4fda-b829-16bbda3ce020\scratch\mc_live.png"
+    [string]$OutPath = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")).Path "dist\mc_live.png")
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -28,7 +28,7 @@ $cb = [WinCap+EnumWindowsProc]{
         $sb = New-Object System.Text.StringBuilder 256
         [WinCap]::GetWindowText($h, $sb, 256) | Out-Null
         $t = $sb.ToString()
-        if (($t -match "XPlus|PerioTable|Fabric Loader|Minecraft\s+\d") -and ($t -notmatch "Antigravity|工作区")) {
+        if (($t -match "Minecraft|Fabric Loader|NeoForge|Forge") -and ($t -notmatch "Visual Studio Code|PowerShell|Terminal")) {
             $script:found = $h
             $script:foundTitle = $t
             return $false

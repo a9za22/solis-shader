@@ -1,8 +1,31 @@
-﻿$ErrorActionPreference = "Stop"
-$Logs = @(
-    @{ Name = "XPlus (MC 26.3 / Iris 1.12.3)"; Path = "E:\mc\profiles\XPlus PerioTable v7.3.7\logs\latest.log" },
-    @{ Name = "Utopia (MC 1.20.1 / Iris 1.7.6)"; Path = "E:\mc\profiles\乌托邦探险之旅3.5.2\logs\latest.log" }
+﻿param(
+    [string[]]$Profiles = @()
 )
+
+$ErrorActionPreference = "Stop"
+
+$RawProfiles = @()
+if ($Profiles.Count -gt 0) {
+    $RawProfiles = $Profiles | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+} elseif (-not [string]::IsNullOrWhiteSpace($env:SOLIS_MC_PROFILES)) {
+    $RawProfiles = $env:SOLIS_MC_PROFILES -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+}
+
+if ($RawProfiles.Count -eq 0) {
+    Write-Host "[INFO] No Minecraft instance paths configured."
+    Write-Host "Usage: pwsh -File .\tools\check_iris_log.ps1 -Profiles '<mc-profile-dir>'"
+    Write-Host "   or: `$env:SOLIS_MC_PROFILES = '<profile1>;<profile2>'"
+    exit 0
+}
+
+$Logs = foreach ($entry in $RawProfiles) {
+    $trimmed = $entry.TrimEnd('\', '/')
+    if ($trimmed.EndsWith(".log", [StringComparison]::OrdinalIgnoreCase)) {
+        @{ Name = (Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $trimmed))); Path = $trimmed }
+    } else {
+        @{ Name = (Split-Path -Leaf $trimmed); Path = (Join-Path $trimmed "logs\latest.log") }
+    }
+}
 
 $CompileErrPattern = "failed to compile|failed to link|Failed to create shader rendering pipeline|Program .* failed|ShaderCompileException|Error compiling|Error linking"
 $FoundErrors = 0

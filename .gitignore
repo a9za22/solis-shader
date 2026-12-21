@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 *.zip
 *.txt
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
