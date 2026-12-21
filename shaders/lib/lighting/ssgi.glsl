@@ -69,7 +69,7 @@ vec3 computeSSGI(
                 }
 
                 float d = textureLod(depthTex, scr.xy, 0.0).r;
-                if (d >= 0.9999) continue;
+                if (d >= 0.9999 || d < 0.565) continue;
 
                 float rayZ = fastViewZ(scr.z, proj);
                 float sceneZ = fastViewZ(d, proj);

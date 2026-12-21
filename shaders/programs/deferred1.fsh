@@ -168,10 +168,11 @@ void main() {
             lit += albedo * lightRad * shadowVis * (caustics * upMask * pow2(skyLight) * 0.55);
         }
 
-        // Hemispheric sky ambient modulated by skylight & GTAO
+        // Hemispheric sky ambient modulated by skylight & GTAO (energy-conserving on metals!)
         vec3 skyAmb = getSkyAmbient(N, sunDir, rainStrength);
         float skyMask = pow(saturate(skyLight), 1.65);
-        lit += albedo * skyAmb * (skyMask * totalAO * 0.85);
+        bool isMetal = (labF0 >= 0.90);
+        lit += albedo * skyAmb * (skyMask * totalAO * (isMetal ? 0.16 : 0.85));
 
         // Cave / night minimum readable bounce + Night Vision
         lit += albedo * vec3(caveBase) * totalAO;

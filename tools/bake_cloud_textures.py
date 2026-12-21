@@ -281,6 +281,8 @@ def bake_volume(ctx: GLContext, fsh_src: str, size: int, out_path: Path, depth: 
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(bytes(all_bytes))
+    mcmeta_path = out_path.with_name(out_path.name + ".mcmeta")
+    mcmeta_path.write_text('{\n  "texture": {\n    "blur": true,\n    "clamp": false\n  }\n}\n', encoding="utf-8")
     # Print channel min/mean/max stats (sampled cleanly so even 8MB takes <50ms)
     step = max(1, (size * size * depth) // 65536) * 4
     ch_names = ("R", "G", "B", "A")

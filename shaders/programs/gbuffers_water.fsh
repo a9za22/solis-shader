@@ -181,17 +181,7 @@ void main() {
         vec3 glassAlbedo = isClearPane ? vec3(0.92, 0.97, 1.00) : srgbToLinear(texCol.rgb);
         float tintAlpha  = isClearPane ? 0.06 : saturate(texCol.a);
 
-        // Subtle refractive distortion of opaque background behind glass/ice
-        vec3 Nview = safeNormalize(mat3(gbufferModelView) * N);
-        float refractAmt = (vMatId == MAT_ICE) ? 0.018 : 0.008;
-        vec2 refractUV = clamp(screenUV + Nview.xy * refractAmt, vec2(0.002), vec2(0.998));
-        if (texture(depthtex1, refractUV).r <= gl_FragCoord.z) refractUV = screenUV;
-        vec3 bgColor = texture(colortex7, refractUV).rgb;
-
-        // Transmitted color through tinted/clear glass or frosted ice
-        vec3 transmitted = bgColor * mix(vec3(1.0), glassAlbedo * 1.15, saturate(tintAlpha * 0.82));
-
-        // Direct lighting on opaque glass frame / ice crystals
+        // Direct lighting on opaque glass frame / ice crystals (includeCelestial=false prevents unshadowed sun-disc glare)
         #if defined(DIMENSION_NETHER)
             vec3 skyRefl = vec3(0.28, 0.09, 0.05);
             vec3 directLit = vec3(0.45, 0.18, 0.10);
@@ -199,8 +189,8 @@ void main() {
             vec3 skyRefl = vec3(0.09, 0.06, 0.20);
             vec3 directLit = vec3(0.32, 0.26, 0.48);
         #else
-            vec3 skyRefl = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, true);
-            skyRefl *= (0.22 + 0.78 * pow2(vLmCoord.y));
+            vec3 skyRefl = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, false);
+            skyRefl *= (0.20 + 0.80 * pow2(vLmCoord.y));
             vec3 lightDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
             vec3 lightCol = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
             vec3 directLit = lightCol * saturate(dot(N, lightDir)) * INV_PI + getSkyAmbient(N, sunDir, rainStrength);
@@ -208,14 +198,13 @@ void main() {
 
         vec3 blockLit = vec3(1.0, 0.60, 0.25) * pow2(vLmCoord.x) * 1.4;
         vec3 surfaceTint = glassAlbedo * (directLit * (0.25 + 0.75 * vLmCoord.y) + blockLit);
-        vec3 baseGlass = mix(transmitted, surfaceTint, saturate(tintAlpha * 0.55));
 
-        // High-Range Real-Time SSR Reflection on glass & ice!
+        // High-Range Real-Time SSR Reflection on glass & ice (energy-conserving, no 1.08x boost!)
         vec3 reflection = skyRefl;
         #if WATER_SSR == 1 || SSR_ENABLED == 1
             vec3 viewReflDir = safeNormalize(mat3(gbufferModelView) * R);
             vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, (vMatId == MAT_ICE) ? 0.10 : 0.02);
-            reflection = mix(skyRefl, ssr.rgb * 1.08, ssr.a);
+            reflection = mix(skyRefl, ssr.rgb, ssr.a);
         #endif
 
         // Crisp architectural sun/moon specular highlight on glass & ice
@@ -223,17 +212,29 @@ void main() {
             vec3 lDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
             vec3 lCol = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
             vec3 H = safeNormalize(V + lDir);
-            float spec = distributionGGX(saturate(dot(N, H)), (vMatId == MAT_ICE) ? 0.08 : 0.025) * 0.28;
+            float spec = distributionGGX(saturate(dot(N, H)), (vMatId == MAT_ICE) ? 0.08 : 0.025) * 0.24;
             reflection += lCol * spec * pow2(vLmCoord.y);
         #endif
 
-        // Strong glass/ice Fresnel (clear glossy reflection even near head-on, mirror-like at angles)
-        float f0 = (vMatId == MAT_ICE) ? 0.06 : 0.11;
-        float glassFresnel = saturate(fresnelSchlick(NdotV, vec3(f0)).r * 1.35 + 0.08);
-        vec3 finalGlass = mix(baseGlass, reflection, glassFresnel);
+        if (vMatId == MAT_ICE) {
+            // Frosted ice keeps subtle refractive shift against opaque colortex7
+            vec3 Nview = safeNormalize(mat3(gbufferModelView) * N);
+            vec2 refractUV = clamp(screenUV + Nview.xy * 0.012, vec2(0.002), vec2(0.998));
+            if (texture(depthtex1, refractUV).r <= gl_FragCoord.z) refractUV = screenUV;
+            vec3 bgColor = texture(colortex7, refractUV).rgb;
+            vec3 transmitted = bgColor * mix(vec3(1.0), glassAlbedo * 1.12, saturate(tintAlpha * 0.80));
+            vec3 baseIce = mix(transmitted, surfaceTint, saturate(tintAlpha * 0.55));
+            float iceFresnel = clamp(fresnelSchlick(NdotV, vec3(0.05)).r * 1.05 + 0.04, 0.04, 0.88);
+            outColor = vec4(max(mix(baseIce, reflection, iceFresnel), vec3(0.0)), 1.0);
+            return;
+        }
 
-        // Full opaque write over colortex7-refracted background avoids double alpha washout!
-        outColor = vec4(max(finalGlass, vec3(0.0)), 1.0);
+        // Architectural flat glass: exact hardware translucent alpha blending (zero lateral distortion, preserves back faces & water!)
+        float reflFactor = clamp(fresnelSchlick(NdotV, vec3(0.045)).r * 0.92 + 0.05, 0.05, 0.88);
+        float surfAlpha  = isClearPane ? 0.0 : saturate(texCol.a);
+        float outAlpha   = saturate(mix(surfAlpha, 1.0, reflFactor));
+        vec3 premulCol   = surfaceTint * (surfAlpha * (1.0 - reflFactor)) + reflection * reflFactor;
+        outColor = vec4(max(premulCol / max(outAlpha, 1e-4), vec3(0.0)), outAlpha);
         return;
     }
 

@@ -27,10 +27,10 @@ float linearizeDepth(float depth, float nearPlane, float farPlane) {
     return (nearPlane * farPlane) / max(farPlane - depth * (farPlane - nearPlane), 1e-5);
 }
 
-// Ultra-fast 2-instruction view-space Z from depth buffer (eliminates mat4*vec4 inside SSR/SSGI/GTAO loops!)
+// Ultra-fast 2-instruction view-space Z from depth buffer (OpenGL right-handed: viewZ < 0)
 float fastViewZ(float depth, mat4 proj) {
     float ndcZ = depth * 2.0 - 1.0;
-    return proj[3][2] / (ndcZ + proj[2][2]);
+    return -proj[3][2] / (ndcZ + proj[2][2]);
 }
 
 // Accurate fast acos approximation (max error < 0.002 rad, ~3x faster than native acos in GTAO)

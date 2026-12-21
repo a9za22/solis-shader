@@ -209,6 +209,39 @@ void main() {{
     total = t_clouds + t_ssr + t_fog + t_bloom
     print(f"  ----------------------------------------------------")
     print(f"  TOTAL (4 Heavy Passes)              : {total:7.3f} ms  ({1000.0/max(total,1e-4):7.1f} FPS ceiling)")
+
+    # Real-GPU mathematical assertion: verify fastViewZ returns exact negative view-space Z!
+    space_inc = expand_includes(SHADERS / "lib/common/space.glsl", {})
+    vs, vok, vlog = ctx.compile_shader(vsh, 0x8B31)
+    fs, fok, flog = ctx.compile_shader(f"""#version 330 core
+in vec2 vUV; out vec4 fragColor;
+{space_inc}
+void main() {{
+    mat4 proj = mat4(1.2,0,0,0, 0,2.1,0,0, 0,0,-1.001,-1.0, 0,0,-0.1,0);
+    float d = viewToScreen(vec3(0.0, 0.0, -10.0), proj).z;
+    float vz = fastViewZ(d, proj);
+    fragColor = vec4(vz, d, abs(vz + 10.0), 1.0);
+}}
+""", 0x8B30)
+    if not vok or not fok:
+        raise RuntimeError(f"fastViewZ check compile error:\n{vlog}\n{flog}")
+    prog = ctx.glCreateProgram()
+    ctx.glAttachShader(prog, vs)
+    ctx.glAttachShader(prog, fs)
+    ctx.glLinkProgram(prog)
+    glUseProgram(prog)
+    gl.glDrawArrays(0x0004, 0, 3)
+    gl.glFinish()
+    px = (ctypes.c_float * 4)()
+    gl.glReadPixels(W // 2, H // 2, 1, 1, 0x1908, 0x1406, px)
+    vz, d_val, err_val = px[0], px[1], px[2]
+    ctx.glDeleteProgram(prog)
+    ctx.glDeleteShader(vs)
+    ctx.glDeleteShader(fs)
+    print(f"  [ASSERT] fastViewZ(depth={d_val:.6f}) = {vz:.6f} (expected -10.0, err={err_val:.6f})")
+    if err_val >= 1e-3:
+        raise RuntimeError(f"fastViewZ FAILED: got {vz}, expected -10.0 (err={err_val})")
+
     ctx.close()
 
 

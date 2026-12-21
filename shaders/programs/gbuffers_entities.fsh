@@ -22,45 +22,47 @@ layout(location = 1) out vec4 outNormals;
 layout(location = 2) out vec4 outPBR;
 layout(location = 3) out vec4 outMeta;
 
-// Heuristic detector for metallic & crystalline armor / tools / golems / trims on vanilla textures
+// Tight heuristic detector for metallic & crystalline armor / tools / golems on vanilla textures
 void detectEntityAutoPBR(vec3 colSrgb, int entId, out float smoothness, out float f0) {
     float maxC = max3(colSrgb);
     float minC = min3(colSrgb);
     float sat  = (maxC > 1e-4) ? (maxC - minC) / maxC : 0.0;
-    float luma = luminance(srgbToLinear(colSrgb));
 
-    // Diamond / Aqua crystal armor (high cyan/blue saturation)
-    bool isDiamond = (colSrgb.b > colSrgb.r * 1.38 && colSrgb.g > colSrgb.r * 1.25 && maxC > 0.35);
-    // Gold armor / trims (bright warm yellow)
-    bool isGold    = (colSrgb.r > colSrgb.b * 1.65 && colSrgb.g > colSrgb.b * 1.35 && maxC > 0.45);
-    // Iron / Chainmail / Steel armor (bright neutral silver-grey)
-    bool isIron    = (sat < 0.16 && maxC > 0.42);
-    // Netherite / dark forged armor on armor stands or players (low sat, dark charcoal metallic)
-    bool isNetherite = (entId == 20003 && sat < 0.22 && maxC > 0.14 && maxC <= 0.42);
-    // Copper / Emerald / Amethyst armor trims
-    bool isGemOrCopper = (entId == 20003 && sat > 0.35 && maxC > 0.32);
+    // Non-metal/armor entities stay cleanly matte (prevents white sheep/cloth/skin from turning chrome!)
+    if (entId != 20003) {
+        smoothness = 0.16;
+        f0 = 0.04;
+        return;
+    }
+
+    // Diamond / Aqua crystal armor
+    bool isDiamond   = (colSrgb.b > colSrgb.r * 1.38 && colSrgb.g > colSrgb.r * 1.25 && maxC > 0.35);
+    // Gold armor / trims
+    bool isGold      = (colSrgb.r > colSrgb.b * 1.65 && colSrgb.g > colSrgb.b * 1.35 && maxC > 0.45);
+    // Iron / Chainmail / Steel armor (excludes armor-stand stone base <0.56 and pure white wool >0.90)
+    bool isIron      = (sat < 0.12 && maxC > 0.56 && maxC < 0.90);
+    // Netherite forged armor
+    bool isNetherite = (sat < 0.18 && maxC > 0.14 && maxC <= 0.38);
+    // Copper / Emerald / Amethyst trims
+    bool isGemOrCopper = (sat > 0.38 && maxC > 0.35);
 
     if (isDiamond) {
-        smoothness = 0.88;
-        f0 = 0.92; // Glossy crystalline metallic reflection
+        smoothness = 0.82;
+        f0 = 0.92;
     } else if (isGold) {
-        smoothness = 0.86;
+        smoothness = 0.84;
         f0 = 0.94;
     } else if (isIron) {
-        smoothness = (entId == 20003) ? 0.84 : 0.72;
+        smoothness = 0.78;
         f0 = 0.92;
     } else if (isNetherite) {
-        smoothness = 0.74;
+        smoothness = 0.68;
         f0 = 0.90;
     } else if (isGemOrCopper) {
-        smoothness = 0.76;
+        smoothness = 0.72;
         f0 = 0.90;
-    } else if (entId == 20003) {
-        // Wood stand / leather trim still gets gentle sculpted polish
-        smoothness = 0.32 + 0.18 * luma;
-        f0 = 0.06;
     } else {
-        smoothness = 0.20 + 0.16 * luma;
+        smoothness = 0.16;
         f0 = 0.04;
     }
 }
@@ -101,8 +103,8 @@ void main() {
     } else {
         #if AUTO_PBR == 1
             detectEntityAutoPBR(albedoSrgb, entityId, smoothness, f0);
-            vec3 microN = computeAutoMicroNormal(gtexture, vTexCoord, vec2(64.0), float(AUTO_NORMAL_STRENGTH) * 0.45);
-            pertN = safeNormalize(vTBNWorld * microN);
+            // Keep clean geometric normal on entities/armor (avoids Sobel reading black UV island borders!)
+            pertN = geoN;
         #endif
     }
 

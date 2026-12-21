@@ -256,12 +256,48 @@ def check_block_ids(errors: list[str]) -> None:
         errors.append(f"[BLOCK_ID] IDs in block_ids.glsl missing from block.properties: {sorted(missing_in_props)}")
 
 
+def check_custom_textures(errors: list[str]) -> None:
+    import json
+
+    props_path = SHADERS_DIR / "shaders.properties"
+    if not props_path.is_file():
+        return
+    checked: set[str] = set()
+    for line in props_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = re.match(r"^texture\.[^=]+\.colortex\d+\s*=\s*(\S+\.dat)\b", s)
+        if not m:
+            continue
+        rel_tex = m.group(1)
+        if rel_tex in checked:
+            continue
+        checked.add(rel_tex)
+        tex_path = SHADERS_DIR / rel_tex
+        if not tex_path.is_file():
+            errors.append(f"[TEXTURE] Missing custom texture: {rel_tex}")
+            continue
+        mcmeta_path = tex_path.with_name(tex_path.name + ".mcmeta")
+        if not mcmeta_path.is_file():
+            errors.append(f"[TEXTURE] Missing .mcmeta (Iris defaults to CLAMP+NEAREST): {rel_tex}.mcmeta")
+            continue
+        try:
+            meta = json.loads(mcmeta_path.read_text(encoding="utf-8"))
+            tcfg = meta.get("texture", {})
+            if tcfg.get("blur") is not True or tcfg.get("clamp") is not False:
+                errors.append(f"[TEXTURE] {rel_tex}.mcmeta must set blur:true and clamp:false, got {tcfg}")
+        except Exception as exc:
+            errors.append(f"[TEXTURE] Invalid JSON in {rel_tex}.mcmeta: {exc}")
+
+
 def main() -> int:
     errors: list[str] = []
     check_includes(errors)
     check_glsl_syntax_and_targets(errors)
     check_options_and_lang(errors)
     check_block_ids(errors)
+    check_custom_textures(errors)
 
     shader_count = len(list(SHADERS_DIR.rglob("*.glsl"))) + len(list(SHADERS_DIR.rglob("*.vsh"))) + len(list(SHADERS_DIR.rglob("*.fsh")))
     if errors:

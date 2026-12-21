@@ -17,8 +17,9 @@ struct PBRMaterial {
 // Detect if an external LabPBR 1.3 normal/specular resource pack is active on this texture
 bool hasExternalLabPBR(vec4 normalSample, vec4 specSample) {
     bool hasNorm = (dot(normalSample.xy, normalSample.xy) > 0.001) && (abs(normalSample.x - 0.5) + abs(normalSample.y - 0.5) > 0.02);
-    bool hasSpec = (specSample.r + specSample.g + specSample.b + specSample.a) > 0.01 &&
-                   !(abs(specSample.r - 1.0) < 0.01 && abs(specSample.g - 1.0) < 0.01 && abs(specSample.b - 1.0) < 0.01);
+    bool hasSpec = ((specSample.r + specSample.g + specSample.b) > 0.01 &&
+                    !(abs(specSample.r - 1.0) < 0.01 && abs(specSample.g - 1.0) < 0.01 && abs(specSample.b - 1.0) < 0.01)) ||
+                   (specSample.a > 0.004 && specSample.a < 0.996);
     return hasNorm || hasSpec;
 }
 
@@ -86,8 +87,8 @@ PBRMaterial decodeMaterial(
                 mat.f0            = 0.035;
                 mat.porosityOrSSS = 0.55; // Crisp snow translucency
             } else if (matId == MAT_METAL) {
-                bumpMul *= 0.55;
-                mat.smoothness    = 0.68 + 0.22 * luma;
+                bumpMul *= 0.30;
+                mat.smoothness    = 0.74 + 0.18 * luma;
                 mat.f0            = 0.92; // LabPBR metallic flag
                 mat.porosityOrSSS = 0.0;
             } else if (matId == MAT_POLISHED || matId == MAT_ICE) {

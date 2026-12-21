@@ -70,16 +70,16 @@ void main() {
         }
     #endif
 
-    // 2. Opaque Specular Reflections (Metals, Armor, Polished Stone, Ice, Rain Puddles, Held Tools)
+    // 2. Opaque Specular Reflections (Metals, Armor, Polished Stone, Ice, Rain Puddles, Held Metallic Tools)
     float roughness = clamp(1.0 - smoothness, 0.04, 1.0);
     if (smoothness > 0.28) {
         vec3 R = reflect(-V, N);
         bool isMetal = labF0 >= 0.90;
-        vec3 F0 = isMetal ? mix(albedo, vec3(1.0), 0.18) : vec3(clamp(labF0, 0.04, 0.25));
+        vec3 F0 = isMetal ? mix(albedo, vec3(0.95), 0.12) : vec3(clamp(labF0, 0.03, 0.20));
         float NdotV = max(dot(N, V), 0.02);
         vec3 F = fresnelSchlickRoughness(NdotV, F0, roughness);
 
-        // Sky / Environment fallback reflection (with crisp moonlight/indoor gleam floor for metals/armor)
+        // Sky / Environment fallback reflection (includeCelestial=false prevents unshadowed double sun-disc glare!)
         #if defined(DIMENSION_NETHER)
             vec3 envRefl = evaluateNetherSky(colortex11, R, fogColor, frameTimeCounter);
         #elif defined(DIMENSION_END)
@@ -87,15 +87,23 @@ void main() {
         #else
             vec3 sunDir  = safeNormalize(mat3(gbufferModelViewInverse) * sunPosition);
             vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
-            vec3 skyEnv  = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, true);
-            vec3 nightIndoorFloor = vec3(0.055, 0.075, 0.120) * (0.35 + 0.65 * saturate(R.y * 0.5 + 0.5));
-            vec3 envRefl = max(skyEnv * (0.22 + 0.78 * pow2(skyLight)), nightIndoorFloor);
+            vec3 skyEnv  = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, false);
+            vec3 nightIndoorFloor = vec3(0.045, 0.062, 0.098) * (0.35 + 0.65 * saturate(R.y * 0.5 + 0.5));
+            vec3 envRefl = max(skyEnv * (0.18 + 0.82 * pow2(skyLight)), nightIndoorFloor);
             // Blocklight specular sheen on glossy armor/metals indoors or at night
             float blockL = col4.r;
             if (blockL > 0.05) {
-                envRefl += vec3(1.0, 0.62, 0.28) * (pow2(blockL) * 0.55);
+                envRefl += vec3(1.0, 0.62, 0.28) * (pow2(blockL) * 0.45);
             }
         #endif
+
+        // Physically attenuate environment reflection by AO and roughness
+        float aoVis = mix(0.45, 1.0, saturate(col1.a));
+        float roughAtten = mix(1.0, 0.42, roughness * roughness);
+        envRefl *= aoVis * roughAtten;
+        if (handFlag >= 0.75) {
+            envRefl *= 0.55;
+        }
 
         vec3 reflColor = envRefl;
         #if SSR_ENABLED == 1
@@ -103,13 +111,12 @@ void main() {
             if (handFlag < 0.75) {
                 vec3 viewRefl = safeNormalize(mat3(gbufferModelView) * R);
                 vec4 ssr = traceScreenSpaceReflection(colortex0, depthtex0, viewPos, viewRefl, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, roughness);
-                reflColor = mix(envRefl, ssr.rgb * 1.12, ssr.a);
+                reflColor = mix(envRefl, ssr.rgb, ssr.a);
             }
         #endif
 
         float reflWeight = smoothstep(0.28, 0.82, smoothness);
-        float metalBoost = isMetal ? 1.35 : 1.0;
-        lit += reflColor * F * (reflWeight * metalBoost);
+        lit += reflColor * F * reflWeight;
     }
 
     vec4 finalOpaque = vec4(max(lit, vec3(0.0)), 1.0);
