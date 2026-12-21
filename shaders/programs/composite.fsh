@@ -53,8 +53,12 @@ void main() {
     vec3 rayDir  = safeNormalize(feetPos);
 
     #if defined(DIMENSION_NETHER)
-        if (depth >= 0.565 && depth < 0.99999) {
-            color = applyNetherFog(color, feetPos, rayDir, fogColor, far, frameTimeCounter);
+        if (depth >= 0.565) {
+            if (depth < 0.99999) {
+                color = applyNetherFog(color, feetPos, rayDir, fogColor, far, frameTimeCounter);
+            }
+            float emberMaxDist = (depth >= 0.99999) ? 38.0 : min(length(feetPos), 38.0);
+            color += evaluateNetherEmbers(cameraPosition, rayDir, emberMaxDist, frameTimeCounter);
         }
     #elif defined(DIMENSION_END)
         if (depth >= 0.565 && depth < 0.99999) {

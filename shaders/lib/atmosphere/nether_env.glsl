@@ -57,7 +57,7 @@ vec3 evaluateNetherSky(sampler2D smoothNoiseTex, vec3 rayDir, vec3 vanillaFogCol
     return max(bg, vec3(0.0));
 }
 
-// Clear foreground (0..14m crisp) + atmospheric volcanic distance haze + floating glowing embers
+// Clear foreground (0..14m crisp) + atmospheric volcanic distance haze
 vec3 applyNetherFog(vec3 sceneColor, vec3 feetPos, vec3 rayDir, vec3 vanillaFogColor, float farPlane, float time) {
     float dist = length(feetPos);
     vec3 env = getNetherAtmosphereColor(vanillaFogColor);
@@ -70,24 +70,86 @@ vec3 applyNetherFog(vec3 sceneColor, vec3 feetPos, vec3 rayDir, vec3 vanillaFogC
 
     vec3 lavaGlow = vec3(0.24, 0.052, 0.010) * float(NETHER_LAVA_GLOW);
     vec3 fogTint = mix(env * 1.40 + lavaGlow, env * 0.68, smoothstep(-0.22, 0.58, rayDir.y));
-    vec3 res = mix(sceneColor, fogTint, fogFactor);
+    return mix(sceneColor, fogTint, fogFactor);
+}
 
-    #if NETHER_HEAT_HAZE == 1
-        if (dist > 8.0) {
-            vec3 emberCoord = rayDir * 26.0 + vec3(sin(time * 0.35) * 0.4, -time * 1.45, cos(time * 0.30) * 0.4);
-            vec3 cell = floor(emberCoord);
-            vec3 local = fract(emberCoord) - 0.5;
-            vec3 rnd = hash33(cell);
-            if (rnd.x > 0.958) {
-                float d = length(local - (rnd - 0.5) * 0.52);
-                float spark = smoothstep(0.15, 0.02, d) * smoothstep(8.0, 28.0, dist);
-                vec3 emberCol = mix(vec3(1.0, 0.36, 0.06), vec3(1.0, 0.84, 0.34), rnd.y) * float(NETHER_LAVA_GLOW);
-                res += emberCol * (spark * 1.95);
+// True 3D World-Space DDA Floating Embers (world-locked, depth-occluded, ZERO camera-follow!)
+vec3 evaluateNetherEmbers(vec3 cameraPos, vec3 rayDir, float maxDist, float time) {
+    #if NETHER_HEAT_HAZE == 0
+        return vec3(0.0);
+    #else
+        if (maxDist <= 2.2) return vec3(0.0);
+
+        const float CELL_SIZE = 4.0;
+        const float MAX_RANGE = 38.0;
+        float clampedMax = min(maxDist - 0.35, MAX_RANGE);
+        float maxTCells = clampedMax / CELL_SIZE;
+
+        vec3 rd = safeNormalize(rayDir);
+        // Split cell + local offset so precision stays exact far from (0,0,0) and at negative coords
+        vec3 windOffset = vec3(0.0, -time * 0.65, 0.0);
+        vec3 shiftedCam = (cameraPos + windOffset) / CELL_SIZE;
+        vec3 baseCell = floor(shiftedCam);
+        vec3 localOrigin = shiftedCam - baseCell;
+
+        vec3 stepDir = sign(rd);
+        vec3 invRd = 1.0 / max(abs(rd), vec3(1e-5));
+        vec3 nextBoundary = vec3(
+            stepDir.x > 0.0 ? (1.0 - localOrigin.x) : localOrigin.x,
+            stepDir.y > 0.0 ? (1.0 - localOrigin.y) : localOrigin.y,
+            stepDir.z > 0.0 ? (1.0 - localOrigin.z) : localOrigin.z
+        );
+        vec3 tMax = nextBoundary * invRd;
+        vec3 tDelta = invRd;
+        vec3 cellOffset = vec3(0.0);
+
+        vec3 emberSum = vec3(0.0);
+        float glowMul = float(NETHER_LAVA_GLOW);
+
+        for (int i = 0; i < 16; i++) {
+            vec3 hashCell = mod(baseCell + cellOffset, 512.0);
+            vec3 rnd = hash33(hashCell);
+            if (rnd.x > 0.62) {
+                vec3 swirl = vec3(
+                    sin(time * (0.55 + rnd.y * 0.7) + rnd.z * TAU) * 0.08,
+                    cos(time * (0.45 + rnd.z * 0.5) + rnd.x * TAU) * 0.04,
+                    cos(time * (0.50 + rnd.x * 0.6) + rnd.y * TAU) * 0.08
+                );
+                // Keep ember center well inside cell so glow halo never clips across cell walls
+                vec3 localCenter = clamp(vec3(0.22) + rnd * 0.56 + swirl, vec3(0.14), vec3(0.86));
+                vec3 toEmber = (cellOffset + localCenter - localOrigin) * CELL_SIZE;
+                float projT = dot(toEmber, rd);
+
+                if (projT > 2.2 && projT < clampedMax) {
+                    float perpDist = length(toEmber - rd * projT);
+                    float radius = (0.024 + 0.020 * rnd.y) * (1.0 + projT * 0.028);
+                    float core = exp(-pow2(perpDist / radius) * 2.8);
+                    if (core > 0.004) {
+                        float flicker = 0.68 + 0.32 * sin(time * (3.2 + rnd.z * 5.0) + rnd.y * TAU);
+                        float fade = smoothstep(2.2, 5.5, projT) * (1.0 - smoothstep(24.0, MAX_RANGE, projT));
+                        vec3 emberCol = mix(vec3(1.0, 0.34, 0.05), vec3(1.0, 0.86, 0.36), rnd.y) * glowMul;
+                        emberSum += emberCol * (core * flicker * fade * 2.6);
+                    }
+                }
+            }
+
+            float tNext = min(tMax.x, min(tMax.y, tMax.z));
+            if (tNext >= maxTCells) break;
+
+            if (tMax.x <= tMax.y && tMax.x <= tMax.z) {
+                tMax.x += tDelta.x;
+                cellOffset.x += stepDir.x;
+            } else if (tMax.y <= tMax.z) {
+                tMax.y += tDelta.y;
+                cellOffset.y += stepDir.y;
+            } else {
+                tMax.z += tDelta.z;
+                cellOffset.z += stepDir.z;
             }
         }
-    #endif
 
-    return res;
+        return emberSum;
+    #endif
 }
 
 #endif
