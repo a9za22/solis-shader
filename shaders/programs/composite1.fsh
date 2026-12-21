@@ -5,9 +5,11 @@
 #include "/lib/post/taa.glsl"
 
 uniform sampler2D colortex0;
-uniform sampler2D colortex6; // Temporal volumetric cloud history
+uniform sampler2D colortex6;  // Temporal volumetric cloud history
 uniform sampler2D depthtex0;
 uniform sampler2D noisetex;
+uniform sampler3D colortex9;  // Pre-baked 64^3 3D Perlin-Worley cloud shape volume
+uniform sampler3D colortex10; // Pre-baked 32^3 3D Worley cloud detail volume
 
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 gbufferProjectionInverse;
@@ -52,7 +54,7 @@ void main() {
         vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
 
         vec4 clouds = renderVolumetricClouds(
-            noisetex,
+            noisetex, colortex9, colortex10,
             rayDir, cameraPosition, sunDir, moonDir,
             maxDist, frameTimeCounter, rainStrength,
             gl_FragCoord.xy, frameCounter
