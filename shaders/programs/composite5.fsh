@@ -13,12 +13,12 @@ in vec2 vTexCoord;
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    vec3 scene = texture(colortex0, vTexCoord).rgb;
+    vec3 scene = textureLod(colortex0, vTexCoord, 0.0).rgb;
 
     #if BLOOM_ENABLED == 1
         vec2 texel = 1.0 / vec2(viewWidth, viewHeight);
-        vec3 wideHalo = kawaseBlur9(colortex8, vTexCoord, texel, 16.0);
-        vec3 tightGlow = kawaseBlur9(colortex8, vTexCoord, texel, 5.0);
+        vec3 wideHalo  = kawaseBlur4(colortex8, vTexCoord, texel, 15.0);
+        vec3 tightGlow = kawaseBlur4(colortex8, vTexCoord, texel, 4.5);
         vec3 bloom = (tightGlow * 0.55 + wideHalo * 0.45) * (0.065 * float(BLOOM_STRENGTH));
         scene += bloom;
     #endif

@@ -9,8 +9,9 @@
 #include "/lib/lighting/water.glsl"
 
 uniform sampler2D gtexture;
-uniform sampler2D colortex7; // Pre-water fully lit opaque HDR snapshot
-uniform sampler2D depthtex1; // Opaque-only depth behind translucent surface
+uniform sampler2D colortex7;  // Pre-water fully lit opaque HDR snapshot
+uniform sampler2D colortex11; // Pre-baked seamless Voronoi caustics LUT (.a)
+uniform sampler2D depthtex1;  // Opaque-only depth behind translucent surface
 
 uniform vec3 cameraPosition;
 uniform vec3 sunPosition;
@@ -105,7 +106,7 @@ void main() {
 
         // Sharp luminous Voronoi riverbed caustics + subtle volumetric water glow
         #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
-            float caustics = computeWaterCaustics(bedWorldPos, sunDir, frameTimeCounter);
+            float caustics = computeWaterCausticsFast(colortex11, bedWorldPos, sunDir, frameTimeCounter);
             vec3 sunRad = getSunIrradiance(sunDir, rainStrength);
             float causticFade = exp(-waterDepth * 0.14) * pow2(vLmCoord.y);
             bgColor += bgColor * sunRad * (caustics * causticFade * 0.65);

@@ -6,6 +6,7 @@
 #include "/lib/atmosphere/end_sky.glsl"
 
 uniform sampler2D depthtex0;
+uniform sampler2D colortex11; // Pre-baked smooth Perlin FBM LUT for silky End Nebula & Nether Smoke
 
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelViewInverse;
@@ -31,9 +32,9 @@ void main() {
     vec3 rayDir = safeNormalize(mat3(gbufferModelViewInverse) * viewPos);
 
     #if defined(DIMENSION_NETHER)
-        vec3 sky = evaluateNetherSky(rayDir, fogColor, frameTimeCounter);
+        vec3 sky = evaluateNetherSky(colortex11, rayDir, fogColor, frameTimeCounter);
     #elif defined(DIMENSION_END)
-        vec3 sky = evaluateEndSky(rayDir, frameTimeCounter);
+        vec3 sky = evaluateEndSky(colortex11, rayDir, frameTimeCounter);
     #else
         vec3 sunDir  = safeNormalize(mat3(gbufferModelViewInverse) * sunPosition);
         vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);

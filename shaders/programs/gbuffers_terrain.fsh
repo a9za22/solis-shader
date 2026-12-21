@@ -49,11 +49,15 @@ void main() {
     vec3 albedoLin  = srgbToLinear(albedoSrgb);
     float vanillaAO = saturate(vColor.a) * pomShadow;
 
-    vec4 normalSample = texture(normals, uv);
-    vec4 specSample   = texture(specular, uv);
+    vec4 normalSample = vec4(0.5, 0.5, 1.0, 1.0);
+    vec4 specSample   = vec4(0.0);
+    #if LABPBR_ENABLED == 1
+        normalSample = texture(normals, uv);
+        specSample   = texture(specular, uv);
+    #endif
 
     vec2 atlasSz = vec2(max(atlasSize.x, 256), max(atlasSize.y, 256));
-    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz);
+    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz, viewDist);
 
     vec3 geoNormalWorld = safeNormalize(vTBNWorld[2]);
     vec3 perturbedWorld = safeNormalize(vTBNWorld * mat.tangentNormal);

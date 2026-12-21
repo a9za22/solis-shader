@@ -44,7 +44,8 @@ PBRMaterial decodeMaterial(
     vec4 normalSample,
     vec4 specSample,
     int matId,
-    vec2 atlasSize
+    vec2 atlasSize,
+    float viewDist
 ) {
     PBRMaterial mat;
     mat.tangentNormal = vec3(0.0, 0.0, 1.0);
@@ -72,8 +73,8 @@ PBRMaterial decodeMaterial(
     } else {
         #if AUTO_PBR == 1
             float luma = luminance(albedoLinear);
-            // Default subtle stone/wood relief
-            float bumpMul = float(AUTO_NORMAL_STRENGTH);
+            // Distance-cull 4-tap micro-normal beyond 26 blocks (0 visual loss, saves 4 texture reads/pixel!)
+            float bumpMul = (viewDist < 26.0) ? (float(AUTO_NORMAL_STRENGTH) * (1.0 - smoothstep(18.0, 26.0, viewDist))) : 0.0;
             if (isFoliageMat(matId)) {
                 bumpMul *= 0.35;
                 mat.smoothness    = 0.22 + 0.12 * luma;

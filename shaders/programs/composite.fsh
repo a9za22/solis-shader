@@ -20,6 +20,7 @@ const int colortex8Format = RGBA16F;
 */
 
 uniform sampler2D colortex0;
+uniform sampler2D colortex11; // Pre-baked seamless Voronoi caustics LUT (.a)
 uniform sampler2D depthtex0;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowtex1;
@@ -67,7 +68,7 @@ void main() {
             // Full underwater Beer-Lambert absorption + shimmering Tyndall volumetric godrays!
             vec3 marchEnd = (depth >= 0.99999) ? (rayDir * 44.0) : feetPos;
             color = applyUnderwaterVolumetricFog(
-                shadowtex1, color, marchEnd, cameraPosition,
+                shadowtex1, colortex11, color, marchEnd, cameraPosition,
                 sunDir, moonDir, shadowModelView, shadowProjection,
                 far, rainStrength, frameTimeCounter,
                 gl_FragCoord.xy, frameCounter

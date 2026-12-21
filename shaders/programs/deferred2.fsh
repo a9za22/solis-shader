@@ -16,6 +16,7 @@ uniform sampler2D colortex2;
 uniform sampler2D colortex3;
 uniform sampler2D colortex4;
 uniform sampler2D depthtex0;
+uniform sampler2D colortex11;
 
 uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;
@@ -80,9 +81,9 @@ void main() {
 
         // Sky / Environment fallback reflection (with crisp moonlight/indoor gleam floor for metals/armor)
         #if defined(DIMENSION_NETHER)
-            vec3 envRefl = evaluateNetherSky(R, fogColor, frameTimeCounter);
+            vec3 envRefl = evaluateNetherSky(colortex11, R, fogColor, frameTimeCounter);
         #elif defined(DIMENSION_END)
-            vec3 envRefl = evaluateEndNebula(R, frameTimeCounter);
+            vec3 envRefl = evaluateEndNebula(colortex11, R, frameTimeCounter);
         #else
             vec3 sunDir  = safeNormalize(mat3(gbufferModelViewInverse) * sunPosition);
             vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);

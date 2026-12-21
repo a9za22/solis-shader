@@ -64,7 +64,7 @@ const float sunPathRotation = -32.0; // [-45.0 -32.0 -20.0 0.0 32.0]
 #define VIGNETTE_STRENGTH 0.25 // [0.0 0.25 0.55]
 
 // --- Fixed Pipeline Constants ---
-const float shadowDistanceRenderMul = 1.0;
+const float shadowDistanceRenderMul = 0.85;
 const float shadowIntervalSize = 2.0;
 const bool shadowHardwareFiltering0 = false;
 const bool shadowHardwareFiltering1 = false;

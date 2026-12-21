@@ -32,7 +32,7 @@ void main() {
 
     vec4 nSample = texture(normals, vTexCoord);
     vec4 sSample = texture(specular, vTexCoord);
-    PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(256.0));
+    PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(256.0), 12.0);
 
     vec3 geoN = safeNormalize(vTBNWorld[2]);
     vec3 pertN = safeNormalize(vTBNWorld * mat.tangentNormal);

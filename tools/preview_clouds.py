@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
-Offscreen RTX 4070 OpenGL GPU Cloud & Sky Preview Renderer (v1.5.0 with real GL_TEXTURE_3D!)
-Loads the real baked cloud_shape3d.dat (64^3) and cloud_detail3d.dat (32^3) into GL_TEXTURE_3D,
-compiles the real SolisShader sky_overworld.glsl + clouds.glsl + tonemap.glsl, and renders
-4 crisp 960x540 scenes (Morning Side-Lit, Bright Noon, Dramatic Sunset, Starry Night) to PNG!
+Offscreen RTX 4070 OpenGL GPU Preview Renderer (v1.6.0 — Overworld + End Black Hole + Nether!)
+Loads real cloud_shape3d.dat (64^3), cloud_detail3d.dat (32^3), cloud_weather2d.dat (256^2)
+and renders Overworld Noon, Overworld Sunset, End Gravitational Black Hole, and Nether Skies!
 """
 
 from __future__ import annotations
@@ -60,42 +59,38 @@ def main() -> None:
     glGenVertexArrays = proc(b"glGenVertexArrays", None, ctypes.c_int, ctypes.POINTER(ctypes.c_uint))
     glBindVertexArray = proc(b"glBindVertexArray", None, ctypes.c_uint)
 
-    # Unit 0: 256x256 2D noisetex
-    rng = random.Random(42)
-    noise_data = bytes(rng.randint(0, 255) for _ in range(256 * 256 * 4))
-    noise_tex = ctypes.c_uint(0)
-    gl.glGenTextures(1, ctypes.byref(noise_tex))
-    glActiveTexture(0x84C0)
-    gl.glBindTexture(0x0DE1, noise_tex.value)
-    gl.glTexParameteri(0x0DE1, 0x2800, 0x2601)
-    gl.glTexParameteri(0x0DE1, 0x2801, 0x2601)
-    gl.glTexParameteri(0x0DE1, 0x2802, 0x2901)
-    gl.glTexParameteri(0x0DE1, 0x2803, 0x2901)
-    gl.glTexImage2D(0x0DE1, 0, 0x8058, 256, 256, 0, 0x1908, 0x1401, noise_data)
+    def bind_tex2d(unit: int, size: int, data: bytes) -> None:
+        tex = ctypes.c_uint(0)
+        gl.glGenTextures(1, ctypes.byref(tex))
+        glActiveTexture(0x84C0 + unit)
+        gl.glBindTexture(0x0DE1, tex.value)
+        gl.glTexParameteri(0x0DE1, 0x2800, 0x2601)
+        gl.glTexParameteri(0x0DE1, 0x2801, 0x2601)
+        gl.glTexParameteri(0x0DE1, 0x2802, 0x2901)
+        gl.glTexParameteri(0x0DE1, 0x2803, 0x2901)
+        gl.glTexImage2D(0x0DE1, 0, 0x8058, size, size, 0, 0x1908, 0x1401, data)
 
-    # Helper to load GL_TEXTURE_3D (0x806F)
-    def load_tex3d(unit: int, path: Path, size: int) -> int:
-        raw = path.read_bytes()
-        assert len(raw) == size * size * size * 4
+    def bind_tex3d(unit: int, path: Path, size: int) -> None:
         tex = ctypes.c_uint(0)
         gl.glGenTextures(1, ctypes.byref(tex))
         glActiveTexture(0x84C0 + unit)
         gl.glBindTexture(0x806F, tex.value)
-        gl.glTexParameteri(0x806F, 0x2800, 0x2601)  # LINEAR
-        gl.glTexParameteri(0x806F, 0x2801, 0x2601)  # LINEAR
-        gl.glTexParameteri(0x806F, 0x2802, 0x2901)  # REPEAT S
-        gl.glTexParameteri(0x806F, 0x2803, 0x2901)  # REPEAT T
-        gl.glTexParameteri(0x806F, 0x8072, 0x2901)  # REPEAT R
-        glTexImage3D(0x806F, 0, 0x8058, size, size, size, 0, 0x1908, 0x1401, raw)
-        return tex.value
+        gl.glTexParameteri(0x806F, 0x2800, 0x2601)
+        gl.glTexParameteri(0x806F, 0x2801, 0x2601)
+        gl.glTexParameteri(0x806F, 0x2802, 0x2901)
+        gl.glTexParameteri(0x806F, 0x2803, 0x2901)
+        gl.glTexParameteri(0x806F, 0x8072, 0x2901)
+        glTexImage3D(0x806F, 0, 0x8058, size, size, size, 0, 0x1908, 0x1401, path.read_bytes())
 
-    load_tex3d(1, SHADERS / "textures/cloud_shape3d.dat", 64)
-    load_tex3d(2, SHADERS / "textures/cloud_detail3d.dat", 32)
+    rng = random.Random(42)
+    bind_tex2d(0, 256, bytes(rng.randint(0, 255) for _ in range(256 * 256 * 4)))
+    bind_tex3d(1, SHADERS / "textures/cloud_shape3d.dat", 64)
+    bind_tex3d(2, SHADERS / "textures/cloud_detail3d.dat", 32)
+    bind_tex2d(3, 256, (SHADERS / "textures/cloud_weather2d.dat").read_bytes())
 
-    # Offscreen FBO
     color_tex = ctypes.c_uint(0)
     gl.glGenTextures(1, ctypes.byref(color_tex))
-    glActiveTexture(0x84C3)
+    glActiveTexture(0x84C4)
     gl.glBindTexture(0x0DE1, color_tex.value)
     gl.glTexImage2D(0x0DE1, 0, 0x8058, W, H, 0, 0x1908, 0x1401, None)
     fbo = ctypes.c_uint(0)
@@ -112,6 +107,8 @@ void main() {
 }
 """
     clouds_inc = expand_includes(SHADERS / "lib/atmosphere/clouds.glsl", {"COLOR_STYLE": "0", "CLOUD_QUALITY": "2", "VOLUMETRIC_CLOUDS": "2"})
+    end_inc = expand_includes(SHADERS / "lib/atmosphere/end_sky.glsl", {"END_BLACKHOLE": "1", "END_NEBULA_BRIGHTNESS": "1.0"})
+    nether_inc = expand_includes(SHADERS / "lib/atmosphere/nether_env.glsl", {"NETHER_BIOME_ADAPT": "1"})
     tonemap_inc = expand_includes(SHADERS / "lib/post/tonemap.glsl", {"COLOR_STYLE": "0"})
 
     fsh_src = f"""#version 330 core
@@ -120,24 +117,39 @@ out vec4 fragColor;
 uniform sampler2D noisetex;
 uniform sampler3D colortex9;
 uniform sampler3D colortex10;
+uniform sampler2D colortex11;
 uniform vec3 uSunDir;
 uniform float uTime;
-uniform float uRain;
+uniform int uMode;
 
 {clouds_inc}
+{end_inc}
+{nether_inc}
 {tonemap_inc}
 
 void main() {{
     vec2 ndc = vUV * 2.0 - 1.0;
     float aspect = float({W}) / float({H});
     vec3 rd = normalize(vec3(ndc.x * aspect * 0.78, ndc.y * 0.78 + 0.34, -1.0));
-    vec3 sunDir = normalize(uSunDir);
-    vec3 moonDir = -sunDir;
+    vec3 hdr;
 
-    vec3 sky = evaluateOverworldSky(rd, sunDir, moonDir, uRain, uTime, true);
-    vec4 clouds = renderVolumetricClouds(noisetex, colortex9, colortex10, rd, vec3(0.0, 64.0, 0.0), sunDir, moonDir, 4000.0, uTime, uRain, gl_FragCoord.xy, 1);
-    vec3 hdr = sky * clouds.a + clouds.rgb;
-    vec3 ldr = applySolisColorGrade(hdr, 1.0);
+    if (uMode == 0) {{
+        vec3 sunDir = normalize(uSunDir);
+        vec3 sky = evaluateOverworldSky(rd, sunDir, -sunDir, 0.0, uTime, true);
+        vec4 clouds = renderVolumetricClouds(noisetex, colortex11, colortex9, colortex10, rd, vec3(0.0, 64.0, 0.0), sunDir, -sunDir, 4000.0, uTime, 0.0, gl_FragCoord.xy, 1);
+        hdr = sky * clouds.a + clouds.rgb;
+    }} else if (uMode == 1) {{
+        // Aim directly toward the End Black Hole!
+        vec3 bhDir = normalize(END_BH_DIR);
+        vec3 right = normalize(cross(bhDir, vec3(0.0, 1.0, 0.0)));
+        vec3 up    = normalize(cross(right, bhDir));
+        vec3 endRd = normalize(bhDir + right * (ndc.x * aspect * 0.55) + up * (ndc.y * 0.55));
+        hdr = evaluateEndSky(colortex11, endRd, uTime);
+    }} else {{
+        hdr = evaluateNetherSky(colortex11, rd, vec3(0.28, 0.05, 0.03), uTime);
+    }}
+
+    vec3 ldr = applySolisColorGrade(hdr, uMode == 1 ? 1.25 : 1.0);
     fragColor = vec4(linearToSrgb(ldr), 1.0);
 }}
 """
@@ -159,20 +171,21 @@ void main() {{
     glUniform1i(glGetUniformLocation(prog, b"noisetex"), 0)
     glUniform1i(glGetUniformLocation(prog, b"colortex9"), 1)
     glUniform1i(glGetUniformLocation(prog, b"colortex10"), 2)
+    glUniform1i(glGetUniformLocation(prog, b"colortex11"), 3)
     gl.glViewport(0, 0, W, H)
 
     scenes = [
-        ("cloud_v15_morning.png", (0.72, 0.34, -0.60), 14.0, 0.0),
-        ("cloud_v15_noon.png",    (0.32, 0.68, -0.66), 14.0, 0.0),
-        ("cloud_v15_sunset.png",  (0.18, 0.07, -0.98), 14.0, 0.0),
-        ("cloud_v15_night.png",   (0.30, -0.42, -0.85), 14.0, 0.0),
+        ("v16_overworld_noon.png",   0, (0.32, 0.68, -0.66), 14.0),
+        ("v16_overworld_sunset.png", 0, (0.18, 0.07, -0.98), 14.0),
+        ("v16_end_blackhole.png",    1, (0.0,  1.0,   0.0),  14.0),
+        ("v16_nether_sky.png",       2, (0.0,  1.0,   0.0),  14.0),
     ]
 
     buf = (ctypes.c_ubyte * (W * H * 3))()
-    for fname, sun, t, rain in scenes:
+    for fname, mode, sun, t in scenes:
+        glUniform1i(glGetUniformLocation(prog, b"uMode"), mode)
         glUniform3f(glGetUniformLocation(prog, b"uSunDir"), *sun)
         glUniform1f(glGetUniformLocation(prog, b"uTime"), t)
-        glUniform1f(glGetUniformLocation(prog, b"uRain"), rain)
         gl.glDrawArrays(0x0004, 0, 3)
         gl.glFinish()
         gl.glPixelStorei(0x0D05, 1)

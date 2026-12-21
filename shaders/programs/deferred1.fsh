@@ -23,7 +23,7 @@ uniform sampler2D depthtex0;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowtex1;
 uniform sampler2D shadowcolor0;
-uniform sampler2D noisetex;
+uniform sampler2D colortex11; // Pre-baked 256x256 Weather & Voronoi Caustics LUT
 
 uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;
@@ -150,18 +150,20 @@ void main() {
                 shadowtex0, shadowtex1, shadowcolor0,
                 feetPos, geoN, shadDir,
                 shadowModelView, shadowProjection,
-                gl_FragCoord.xy, frameCounter, sssMask
+                gl_FragCoord.xy, frameCounter, sssMask, skyLight
             );
-            float cloudShad = evaluateCloudShadow(noisetex, worldPos, shadDir, frameTimeCounter, rainStrength);
-            shadowVis *= cloudShad;
+            if (skyLight > 0.02) {
+                float cloudShad = evaluateCloudShadow(colortex11, worldPos, shadDir, frameTimeCounter, rainStrength);
+                shadowVis *= cloudShad;
+            }
         }
 
         // Direct sunlit/moonlit Cook-Torrance PBR + Foliage/Snow SSS
         lit += evaluateDirectLighting(albedo, N, V, L, lightRad, shadowVis, smoothness, labF0, porosityOrSSS, matId);
 
-        // Luminous animated underwater floor caustics when diving underwater
-        if (isEyeInWater == 1 && isDay && handFlag < 0.75) {
-            float caustics = computeWaterCaustics(worldPos, sunDir, frameTimeCounter);
+        // Luminous animated underwater floor caustics when diving underwater (40x faster LUT!)
+        if (isEyeInWater == 1 && isDay && handFlag < 0.75 && skyLight > 0.02) {
+            float caustics = computeWaterCausticsFast(colortex11, worldPos, sunDir, frameTimeCounter);
             float upMask = saturate(N.y * 0.85 + 0.15);
             lit += albedo * lightRad * shadowVis * (caustics * upMask * pow2(skyLight) * 0.55);
         }

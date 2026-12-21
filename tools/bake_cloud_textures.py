@@ -143,8 +143,47 @@ void main() {
 }
 """
 
+WEATHER_2D_FSH = BAKER_COMMON + """
+// Periodic 2D Voronoi F2-F1 sharp caustic filament web
+float worley2DCaustic(vec2 uv, float period) {
+    vec2 x = uv * period;
+    vec2 i = floor(x);
+    vec2 f = fract(x);
+    float f1 = 8.0;
+    float f2 = 8.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int gx = -1; gx <= 1; gx++) {
+            vec2 nb = vec2(float(gx), float(y));
+            vec2 pt = hash33Periodic(vec3(i + nb, 3.0), period).xy;
+            vec2 d = nb + pt - f;
+            float dist = dot(d, d);
+            if (dist < f1) { f2 = f1; f1 = dist; }
+            else if (dist < f2) { f2 = dist; }
+        }
+    }
+    return clamp(exp(-(sqrt(f2) - sqrt(f1)) * 7.8), 0.0, 1.0);
+}
 
-def bake_volume(ctx: GLContext, fsh_src: str, size: int, out_path: Path) -> None:
+void main() {
+    vec3 uvw = vec3(vUV, 0.25);
+    // R: Seamless multi-octave macro cloud coverage (replaces 7 runtime noise lookups!)
+    float cov = perlinFbm(uvw, 4.0);
+    // G: Independent cloud height/type map (stratocumulus -> towering cumulus congestus)
+    float ctype = perlinFbm(vec3(vUV + vec2(0.37, 0.61), 0.75), 3.0);
+    // B: Feathery directional high-altitude cirrus pattern
+    vec2 w = vec2(perlin3D(vec3(vUV, 0.1), 4.0) - 0.5, perlin3D(vec3(vUV, 0.6), 4.0) - 0.5) * 0.12;
+    vec2 stretch = fract(vec2(vUV.x * 1.0, vUV.y * 2.0) + w);
+    float cirrus = perlinFbm(vec3(stretch, 0.4), 6.0) * smoothstep(0.32, 0.72, perlin3D(vec3(vUV, 0.85), 3.0));
+    // A: Seamless sharp F2-F1 Voronoi water caustic filament tile (replaces 18-loop runtime Worley!)
+    float caustic = worley2DCaustic(vUV, 12.0);
+    fragColor = vec4(cov, ctype, cirrus, caustic);
+}
+"""
+
+
+def bake_volume(ctx: GLContext, fsh_src: str, size: int, out_path: Path, depth: int | None = None) -> None:
+    if depth is None:
+        depth = size
     gl = ctx.opengl32
     def proc(name: bytes, restype, *argtypes):
         return ctypes.WINFUNCTYPE(restype, *argtypes)(gl.wglGetProcAddress(name))
@@ -189,8 +228,8 @@ def bake_volume(ctx: GLContext, fsh_src: str, size: int, out_path: Path) -> None
     slice_buf = (ctypes.c_ubyte * (size * size * 4))()
     all_bytes = bytearray()
 
-    for z in range(size):
-        glUniform1f(u_slice, (z + 0.5) / float(size))
+    for z in range(depth):
+        glUniform1f(u_slice, (z + 0.5) / float(max(depth, 1)))
         gl.glDrawArrays(0x0004, 0, 3)
         gl.glFinish()
         gl.glReadPixels(0, 0, size, size, 0x1908, 0x1401, slice_buf)
@@ -198,7 +237,7 @@ def bake_volume(ctx: GLContext, fsh_src: str, size: int, out_path: Path) -> None
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(bytes(all_bytes))
-    print(f"Baked {out_path.name}: {size}x{size}x{size} RGBA8 ({len(all_bytes):,} bytes)")
+    print(f"Baked {out_path.name}: {size}x{size}x{depth} RGBA8 ({len(all_bytes):,} bytes)")
 
     ctx.glDeleteProgram(prog)
     ctx.glDeleteShader(vs)
@@ -209,8 +248,9 @@ def main() -> None:
     ctx = GLContext()
     print("GPU Baker:", ctx.info())
     try:
-        bake_volume(ctx, SHAPE_FSH, 64, OUT_TEX_DIR / "cloud_shape3d.dat")
-        bake_volume(ctx, DETAIL_FSH, 32, OUT_TEX_DIR / "cloud_detail3d.dat")
+        bake_volume(ctx, SHAPE_FSH, 64, OUT_TEX_DIR / "cloud_shape3d.dat", 64)
+        bake_volume(ctx, DETAIL_FSH, 32, OUT_TEX_DIR / "cloud_detail3d.dat", 32)
+        bake_volume(ctx, WEATHER_2D_FSH, 256, OUT_TEX_DIR / "cloud_weather2d.dat", 1)
     finally:
         ctx.close()
 
