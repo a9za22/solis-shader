@@ -50,11 +50,13 @@ vec4 traceScreenSpaceReflection(
     bool hit = false;
     vec2 hitUV = vec2(0.0);
     float hitRayZ = 0.0;
-    float hitThickness = 0.35;
+    float hitThickness = 0.18;
     float prevT = 0.0;
     float currT = 0.0;
+    float prevDiff = -1.0;
 
-    // Non-linear quadratic t-schedule: ultra-fine near contact, wide reach far away!
+    // Non-linear quadratic t-schedule with strict front-to-back sign-crossing check
+    // Prevents reflecting background grass/terrain sitting directly behind thin vertical armor/glass!
     for (int i = 1; i <= MAX_STEPS; i++) {
         prevT = currT;
         float fi = (float(i) - 0.5 + jitter * 0.7) / float(MAX_STEPS);
@@ -67,14 +69,17 @@ vec4 traceScreenSpaceReflection(
         if (length(scr.xy - startScr.xy) <= 0.002) continue;
 
         float sceneDepth = textureLod(depthTex, scr.xy, 0.0).r;
-        if (sceneDepth >= 0.9999 || (skipHandDepth && sceneDepth < 0.565)) continue;
+        if (sceneDepth >= 0.9999 || (skipHandDepth && sceneDepth < 0.565)) {
+            prevDiff = -1.0;
+            continue;
+        }
 
         float rayZ   = fastViewZ(scr.z, proj);
         float sceneZ = fastViewZ(sceneDepth, proj);
         float diff   = sceneZ - rayZ; // View Z is negative; sceneZ > rayZ means ray went behind surface
 
-        float thickness = max(0.35, abs(rayZ) * 0.14);
-        if (diff > 0.025 && diff < thickness) {
+        float thickness = max(0.16, abs(rayZ) * 0.045);
+        if (prevDiff < 0.0 && diff > 0.025 && diff < thickness) {
             // 4-step binary refinement in screen space (0 matrix multiplies!)
             float lo = prevT;
             float hi = currT;
@@ -97,6 +102,7 @@ vec4 traceScreenSpaceReflection(
             hit = true;
             break;
         }
+        prevDiff = diff;
     }
 
     if (!hit) return vec4(0.0);
@@ -105,7 +111,7 @@ vec4 traceScreenSpaceReflection(
     float finalDepth = textureLod(depthTex, hitUV, 0.0).r;
     if (finalDepth >= 0.9999 || (skipHandDepth && finalDepth < 0.565)) return vec4(0.0);
     float finalDiff = fastViewZ(finalDepth, proj) - hitRayZ;
-    if (finalDiff < -0.08 || finalDiff > hitThickness * 1.25) return vec4(0.0);
+    if (finalDiff < -0.06 || finalDiff > hitThickness * 1.15) return vec4(0.0);
 
     vec2 edgeDist = min(hitUV, 1.0 - hitUV);
     float edgeFade = smoothstep(0.0, 0.08, min(edgeDist.x, edgeDist.y));

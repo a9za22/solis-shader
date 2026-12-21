@@ -156,7 +156,7 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
 
     // Crisp deep blue Rayleigh dome + clean warm Mie sun aureole (never washed-out milky white)
     vec3 rayleighScatter = betaR * (1.0 - exp(-betaR * viewOptical * 0.56)) * (0.42 + 0.88 * rPhase);
-    vec3 mieScatter = betaM * (1.0 - exp(-0.12 * viewOptical)) * (0.18 + 1.85 * mPhase);
+    vec3 mieScatter = betaM * (1.0 - exp(-0.10 * viewOptical)) * (0.14 + 0.92 * mPhase);
 
     #if COLOR_STYLE == 0
         // Crystal-clear azure zenith with airy bright horizon
@@ -194,7 +194,7 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
 
         if (sunH > -0.06) {
             float sunDisc = smoothstep(0.99935, 0.99972, cosSun);
-            float sunHalo = pow(saturate(cosSun), 110.0) * 0.72;
+            float sunHalo = pow(saturate(cosSun), 160.0) * 0.42;
             vec3 sunRadiant = getSunIrradiance(sunDir, rain) * 2.8;
             sky += sunRadiant * (sunDisc * 4.5 + sunHalo * 0.35) * (1.0 - rain * 0.92);
         }

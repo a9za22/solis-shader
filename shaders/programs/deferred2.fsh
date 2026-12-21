@@ -89,7 +89,13 @@ void main() {
             vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
             vec3 skyEnv  = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, false);
             vec3 nightIndoorFloor = vec3(0.045, 0.062, 0.098) * (0.35 + 0.65 * saturate(R.y * 0.5 + 0.5));
-            vec3 envRefl = max(skyEnv * (0.18 + 0.82 * pow2(skyLight)), nightIndoorFloor);
+            // Brushed metals integrate a broad hemisphere lobe -> gently desaturate azure sky & add warm ground horizon
+            float envLuma = luminance(skyEnv);
+            vec3 roughSky = mix(skyEnv, vec3(envLuma) * vec3(0.96, 0.98, 1.02), saturate(roughness * 1.15 + (isMetal ? 0.18 : 0.10)));
+            float dayW = smoothstep(-0.08, 0.22, sunDir.y);
+            vec3 metalGround = mix(vec3(0.03, 0.04, 0.06), vec3(0.28, 0.30, 0.27), dayW);
+            vec3 groundedSky = mix(metalGround, roughSky, smoothstep(-0.32, 0.14, R.y));
+            vec3 envRefl = max(groundedSky * (0.18 + 0.82 * pow2(skyLight)), nightIndoorFloor);
             // Blocklight specular sheen on glossy armor/metals indoors or at night
             float blockL = col4.r;
             if (blockL > 0.05) {
@@ -107,8 +113,10 @@ void main() {
 
         vec3 reflColor = envRefl;
         #if SSR_ENABLED == 1
-            // Trace screen-space reflections on world metals, armor stands, entities, and puddles (skip hand self-hit)
-            if (handFlag < 0.75) {
+            // Trace full SSR only on world terrain blocks (metals, polished stone, puddles).
+            // Thin entity armor (handFlag=0.5) and held items (handFlag=1.0) use sleek physical sky/env reflection
+            // to avoid reflecting background terrain directly behind armor plates!
+            if (handFlag < 0.25) {
                 vec3 viewRefl = safeNormalize(mat3(gbufferModelView) * R);
                 vec4 ssr = traceScreenSpaceReflection(colortex0, depthtex0, viewPos, viewRefl, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, roughness);
                 reflColor = mix(envRefl, ssr.rgb, ssr.a);

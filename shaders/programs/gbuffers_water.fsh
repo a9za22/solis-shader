@@ -50,7 +50,7 @@ void main() {
     //         Snell's Window & Underwater Total Internal Reflection!)
     // =========================================================================
     if (vMatId == MAT_WATER) {
-        vec3 N = computeWaterNormal(worldPos, vGeoNormalWorld, frameTimeCounter, rainStrength);
+        vec3 N = computeWaterNormal(worldPos, vGeoNormalWorld, frameTimeCounter, rainStrength, length(vFeetPos));
         if (dot(N, V) < 0.0) N = -N;
         vec3 Nview = safeNormalize(mat3(gbufferModelView) * N);
 
@@ -260,8 +260,8 @@ void main() {
         surface = albedo * 3.5;
     }
 
-    float fresnel = fresnelSchlick(NdotV, vec3(0.05)).r;
-    vec3 result = mix(surface, skyRefl, fresnel * 0.65);
+    float fresnel = fresnelSchlick(NdotV, vec3(0.04)).r;
+    vec3 result = mix(surface, skyRefl, fresnel * 0.14);
 
-    outColor = vec4(result, saturate(texCol.a + fresnel * 0.25));
+    outColor = vec4(max(result, vec3(0.0)), texCol.a);
 }

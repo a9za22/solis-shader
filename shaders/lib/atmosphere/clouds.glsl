@@ -18,7 +18,7 @@
 const float CLOUD_PLANET_R   = 6371000.0;
 const float CIRRUS_ALT       = 6000.0;
 const float CLOUD_BASE_SCALE = 0.00058;
-const float CLOUD_DET_SCALE  = 0.0052;   // ~9x detail-to-base ratio for crisp cauliflower rims
+const float CLOUD_DET_SCALE  = 0.0060;   // Sharper ~10.3x detail-to-base ratio for crisp sculptural rims
 
 float cloudRemap(float val, float oldMin, float oldMax, float newMin, float newMax) {
     return newMin + ((val - oldMin) / max(oldMax - oldMin, 1e-5)) * (newMax - newMin);
@@ -112,8 +112,8 @@ vec2 sampleCumulusDensity(
     vec2 wLUT = textureLod(weatherTex, (sp.xz + wind.xz) * 0.000076, 0.0).rg;
     float cov3D = textureLod(shapeTex3D, shearPos * vec3(5.8e-5, -1.0e-5, 5.8e-5) + vec3(0.42, 0.15, 0.68), 0.0).r;
     float macroField = mix(wLUT.x, cov3D, 0.42);
-    float coverageGate = mix(smoothstep(0.74, 0.38, macroField), smoothstep(0.46, 0.10, macroField), rain);
-    coverageGate = coverageGate * mix(0.92, 0.44, rain) + mix(0.06, 0.0, rain);
+    float coverageGate = mix(smoothstep(0.74, 0.38, macroField), smoothstep(0.60, 0.24, macroField), rain);
+    coverageGate = coverageGate * mix(0.92, 0.56, rain) + mix(0.06, 0.0, rain);
 
     // Early out on broad clear sky regions before sampling base 128^3 volume
     if (coverageGate > 0.92) return vec2(0.0);
@@ -146,7 +146,7 @@ vec2 sampleCumulusDensity(
         vec3 curlOff = vec3(curlVal, 0.35 * curlVal, -curlVal) * ((1.0 - hNorm) * 36.0);
         vec3 detailRGB = textureLod(detailTex3D, (shearPos + curlOff) * CLOUD_DET_SCALE + wind * 0.0018, 0.0).rgb;
         float detailFBM = dot(detailRGB, vec3(0.60, 0.27, 0.13));
-        float erode = (1.0 - detailFBM) * mix(0.28, 0.14, rain);
+        float erode = (1.0 - detailFBM) * mix(0.32, 0.22, rain);
         detailedDensity = saturate(baseDensity - erode * (1.0 - baseDensity * 0.42));
     }
 
@@ -204,7 +204,7 @@ vec3 evaluateCumulusLighting(
     float direct = (singleScat + multiScat) * (hgSharp * 1.35 + 1.0);
 
     // Signature Nubis Outscatter / Powder curve: gleaming sunlit crests vs moody dark undersides
-    float bottomBright = mix(0.13, 0.22, rain);
+    float bottomBright = mix(0.12, 0.11, rain);
     float outscatter = mix(
         bottomBright,
         0.06 + 0.94 * pow(saturate(density.y * 1.35), 1.22),

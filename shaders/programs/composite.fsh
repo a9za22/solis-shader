@@ -53,11 +53,11 @@ void main() {
     vec3 rayDir  = safeNormalize(feetPos);
 
     #if defined(DIMENSION_NETHER)
-        if (depth < 0.99999) {
+        if (depth >= 0.565 && depth < 0.99999) {
             color = applyNetherFog(color, feetPos, rayDir, fogColor, far, frameTimeCounter);
         }
     #elif defined(DIMENSION_END)
-        if (depth < 0.99999) {
+        if (depth >= 0.565 && depth < 0.99999) {
             color = applyEndFog(color, feetPos, rayDir, far, frameTimeCounter);
         }
     #else
@@ -73,7 +73,7 @@ void main() {
                 far, rainStrength, frameTimeCounter,
                 gl_FragCoord.xy, frameCounter
             );
-        } else {
+        } else if (depth >= 0.565) {
             if (depth < 0.99999) {
                 color = applyOverworldAerialFog(color, feetPos, rayDir, sunDir, moonDir, far, rainStrength, frameTimeCounter);
             }

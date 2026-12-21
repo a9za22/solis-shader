@@ -8,7 +8,7 @@ SHADERS = Path(__file__).resolve().parent.parent / "shaders"
 PROGRAMS = [
     ("gbuffers_terrain",      "gbuffers_terrain.vsh",         "gbuffers_terrain.fsh"),
     ("gbuffers_water",        "gbuffers_water.vsh",           "gbuffers_water.fsh"),
-    ("gbuffers_hand_water",   "gbuffers_water.vsh",           "gbuffers_water.fsh"),
+    ("gbuffers_hand_water",   "gbuffers_water.vsh",           "gbuffers_hand_water.fsh"),
     ("gbuffers_entities",     "gbuffers_entities.vsh",        "gbuffers_entities.fsh"),
     ("gbuffers_block",        "gbuffers_block.vsh",           "gbuffers_block.fsh"),
     ("gbuffers_hand",         "gbuffers_hand.vsh",            "gbuffers_hand.fsh"),

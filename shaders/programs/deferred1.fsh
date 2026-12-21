@@ -158,8 +158,9 @@ void main() {
             }
         }
 
-        // Direct sunlit/moonlit Cook-Torrance PBR + Foliage/Snow SSS
-        lit += evaluateDirectLighting(albedo, N, V, L, lightRad, shadowVis, smoothness, labF0, porosityOrSSS, matId);
+        // Direct sunlit/moonlit Cook-Torrance PBR + Foliage/Snow SSS (soften close-up hand direct glare)
+        vec3 handAtten = (handFlag >= 0.75) ? vec3(0.68) : vec3(1.0);
+        lit += evaluateDirectLighting(albedo, N, V, L, lightRad * handAtten, shadowVis, smoothness, labF0, porosityOrSSS, matId);
 
         // Luminous animated underwater floor caustics when diving underwater (40x faster LUT!)
         if (isEyeInWater == 1 && isDay && handFlag < 0.75 && skyLight > 0.02) {
@@ -168,11 +169,11 @@ void main() {
             lit += albedo * lightRad * shadowVis * (caustics * upMask * pow2(skyLight) * 0.55);
         }
 
-        // Hemispheric sky ambient modulated by skylight & GTAO (energy-conserving on metals!)
+        // Hemispheric sky ambient modulated by skylight & GTAO (energy-conserving on metals, gentle shadow fill!)
         vec3 skyAmb = getSkyAmbient(N, sunDir, rainStrength);
-        float skyMask = pow(saturate(skyLight), 1.65);
+        float skyMask = pow(saturate(skyLight), 1.45);
         bool isMetal = (labF0 >= 0.90);
-        lit += albedo * skyAmb * (skyMask * totalAO * (isMetal ? 0.16 : 0.85));
+        lit += albedo * skyAmb * (skyMask * totalAO * (isMetal ? 0.16 : 1.05));
 
         // Cave / night minimum readable bounce + Night Vision
         lit += albedo * vec3(caveBase) * totalAO;

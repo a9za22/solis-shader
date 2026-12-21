@@ -50,8 +50,8 @@ vec3 computeShadow(
     float distort = getShadowDistortFactor(shadowClip.xy);
     float texelWorld = (shadowDistance * 2.0 * distort) / float(shadowMapResolution);
 
-    float slopeBias = mix(0.04, 0.24, 1.0 - abs(ndotl));
-    vec3 biasedFeet = feetPos + geoNormalWorld * (texelWorld * (0.75 + slopeBias * 2.5));
+    float slopeBias = mix(0.06, 0.36, 1.0 - abs(ndotl));
+    vec3 biasedFeet = feetPos + geoNormalWorld * (texelWorld * (0.95 + slopeBias * 2.8));
     vec3 biasedClip = (shadowProj * (shadowMV * vec4(biasedFeet, 1.0))).xyz;
     biasedClip = distortShadowClip(biasedClip);
 
@@ -60,7 +60,7 @@ vec3 computeShadow(
         return vec3(1.0);
     }
 
-    float zBias = 0.00038 * distort;
+    float zBias = 0.00068 * distort;
     float refDepth = shadowUV.z - zBias;
     float rotAngle = temporalIGN(pixelPos, frame) * TAU;
 

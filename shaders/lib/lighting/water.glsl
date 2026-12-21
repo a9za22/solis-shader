@@ -5,27 +5,28 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/noise.glsl"
 
-// Fast 4-octave directional water height (smooth hardware-like ripples, zero wasted trig)
-float evaluateWaterHeight(vec2 xz, float time) {
-    vec2 p1 = xz * 0.48 + vec2(time * 0.55, time * 0.28);
-    vec2 p2 = vec2(xz.x * 0.72 - xz.y * 0.58, xz.x * 0.58 + xz.y * 0.72) + vec2(-time * 0.62, time * 0.44);
-    vec2 p3 = vec2(xz.x * 0.30 - xz.y * 1.92, xz.x * 1.92 + xz.y * 0.30) + vec2(time * 0.88, -time * 0.62);
-    vec2 p4 = vec2(-xz.x * 2.68 - xz.y * 2.68, xz.x * 2.68 - xz.y * 2.68) + vec2(-time * 1.15, -time * 0.85);
-
-    float h = sin(p1.x * 2.1 + valueNoise2D(p1) * 2.2) * 0.38;
-    h += valueNoise2D(p2) * 0.34;
-    h += valueNoise2D(p3) * 0.22;
-    h += valueNoise2D(p4) * 0.12;
+// Fast 4-octave directional water height with distance-attenuated high frequencies (silky horizon!)
+float evaluateWaterHeight(vec2 xz, float time, float highFade) {
+    vec2 p1 = xz * 0.44 + vec2(time * 0.50, time * 0.26);
+    vec2 p2 = vec2(xz.x * 0.68 - xz.y * 0.54, xz.x * 0.54 + xz.y * 0.68) + vec2(-time * 0.58, time * 0.40);
+    float h = sin(p1.x * 2.0 + valueNoise2D(p1) * 2.0) * 0.42;
+    h += valueNoise2D(p2) * 0.36;
+    if (highFade > 0.02) {
+        vec2 p3 = vec2(xz.x * 0.28 - xz.y * 1.72, xz.x * 1.72 + xz.y * 0.28) + vec2(time * 0.80, -time * 0.56);
+        vec2 p4 = vec2(-xz.x * 2.35 - xz.y * 2.35, xz.x * 2.35 - xz.y * 2.35) + vec2(-time * 1.05, -time * 0.78);
+        h += (valueNoise2D(p3) * 0.20 + valueNoise2D(p4) * 0.10) * highFade;
+    }
     return h;
 }
 
-vec3 computeWaterNormal(vec3 worldPos, vec3 geoNormalWorld, float time, float rain) {
-    float eps = 0.045;
-    float waveAmp = float(WATER_WAVE_STRENGTH) * (0.19 + rain * 0.08);
+vec3 computeWaterNormal(vec3 worldPos, vec3 geoNormalWorld, float time, float rain, float camDist) {
+    float highFade = exp(-camDist * 0.024);
+    float eps = 0.055 + camDist * 0.0025;
+    float waveAmp = float(WATER_WAVE_STRENGTH) * (0.085 + rain * 0.035) * mix(0.45, 1.0, exp(-camDist * 0.012));
 
-    float h0 = evaluateWaterHeight(worldPos.xz, time);
-    float hx = evaluateWaterHeight(worldPos.xz + vec2(eps, 0.0), time);
-    float hz = evaluateWaterHeight(worldPos.xz + vec2(0.0, eps), time);
+    float h0 = evaluateWaterHeight(worldPos.xz, time, highFade);
+    float hx = evaluateWaterHeight(worldPos.xz + vec2(eps, 0.0), time, highFade);
+    float hz = evaluateWaterHeight(worldPos.xz + vec2(0.0, eps), time, highFade);
 
     vec2 grad = vec2(h0 - hx, h0 - hz) * (waveAmp / eps);
     vec3 waveN = safeNormalize(vec3(grad.x, 1.0, grad.y));
