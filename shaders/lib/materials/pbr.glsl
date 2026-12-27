@@ -24,13 +24,13 @@ bool hasExternalLabPBR(vec4 normalSample, vec4 specSample) {
 }
 
 // Synthesize subtle Sobel micro-normal from vanilla albedo texture luminance
-vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength) {
+vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength, vec2 dx, vec2 dy, vec4 bounds) {
     if (strength <= 0.001) return vec3(0.0, 0.0, 1.0);
     vec2 texel = 1.0 / max(atlasSize, vec2(256.0));
-    float lL = luminance(texture(texSampler, uv + vec2(-texel.x, 0.0)).rgb);
-    float lR = luminance(texture(texSampler, uv + vec2( texel.x, 0.0)).rgb);
-    float lD = luminance(texture(texSampler, uv + vec2(0.0, -texel.y)).rgb);
-    float lU = luminance(texture(texSampler, uv + vec2(0.0,  texel.y)).rgb);
+    float lL = luminance(textureGrad(texSampler, clamp(uv + vec2(-texel.x, 0.0), bounds.xy, bounds.zw), dx, dy).rgb);
+    float lR = luminance(textureGrad(texSampler, clamp(uv + vec2( texel.x, 0.0), bounds.xy, bounds.zw), dx, dy).rgb);
+    float lD = luminance(textureGrad(texSampler, clamp(uv + vec2(0.0, -texel.y), bounds.xy, bounds.zw), dx, dy).rgb);
+    float lU = luminance(textureGrad(texSampler, clamp(uv + vec2(0.0,  texel.y), bounds.xy, bounds.zw), dx, dy).rgb);
 
     vec2 grad = vec2(lL - lR, lD - lU) * (strength * 2.2);
     grad = clamp(grad, vec2(-0.55), vec2(0.55));
@@ -46,7 +46,8 @@ PBRMaterial decodeMaterial(
     vec4 specSample,
     int matId,
     vec2 atlasSize,
-    float viewDist
+    float viewDist,
+    vec2 dx, vec2 dy, vec4 bounds
 ) {
     PBRMaterial mat;
     mat.tangentNormal = vec3(0.0, 0.0, 1.0);
@@ -106,7 +107,7 @@ PBRMaterial decodeMaterial(
                 mat.f0            = 0.04;
                 mat.porosityOrSSS = 0.18;
             }
-            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul);
+            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul, dx, dy, bounds);
         #endif
     }
 

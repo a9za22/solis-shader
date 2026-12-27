@@ -22,6 +22,7 @@ layout(location = 2) out vec4 outPBR;
 layout(location = 3) out vec4 outMeta;
 
 void main() {
+    vec2 dx = dFdx(vTexCoord), dy = dFdy(vTexCoord);
     vec4 texCol = texture(gtexture, vTexCoord);
     float cutoff = max(alphaTestRef, 0.1);
     if (texCol.a < cutoff) discard;
@@ -30,9 +31,9 @@ void main() {
     vec3 albedoLin  = srgbToLinear(albedoSrgb);
     int matId = classifyBlockId(blockEntityId);
 
-    vec4 nSample = texture(normals, vTexCoord);
-    vec4 sSample = texture(specular, vTexCoord);
-    PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(256.0), 12.0);
+    vec4 nSample = textureGrad(normals, vTexCoord, dx, dy);
+    vec4 sSample = textureGrad(specular, vTexCoord, dx, dy);
+    PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(textureSize(gtexture, 0)), 12.0, dx, dy, vec4(0.0,0.0,1.0,1.0));
 
     vec3 geoN = safeNormalize(vTBNWorld[2]);
     vec3 pertN = safeNormalize(vTBNWorld * mat.tangentNormal);

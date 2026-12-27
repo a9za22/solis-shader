@@ -70,7 +70,7 @@ vec3 evaluateEndNebula(sampler2D smoothNoiseTex, vec3 dir, float time) {
     if (rnd.x > 0.946) {
         float dist = length(local - (rnd - 0.5) * 0.6);
         float twinkle = 0.80 + 0.20 * sin(time * (2.0 + rnd.y * 4.5) + rnd.z * TAU);
-        float s = smoothstep(0.15, 0.02, dist) * twinkle * pow(saturate((rnd.x - 0.946) / 0.054), 1.35);
+        float s = (1.0 - smoothstep(0.02, 0.15, dist)) * twinkle * pow(saturate((rnd.x - 0.946) / 0.054), 1.35);
         vec3 sCol = mix(vec3(0.68, 0.84, 1.0), vec3(1.0, 0.80, 0.94), rnd.y);
         nebula += sCol * (s * 2.2 * bright);
     }
@@ -152,7 +152,7 @@ vec3 evaluateEndSky(sampler2D smoothNoiseTex, vec3 rayDir, float time) {
                     float approach = dot(safeNormalize(cross(diskNormal, hit)), -rd);
                     float doppler = 0.62 + 0.78 * saturate(approach * 0.5 + 0.5);
 
-                    float edgeProfile = smoothstep(0.0, 0.08, radial) * smoothstep(1.0, 0.15, radial);
+                    float edgeProfile = smoothstep(0.0, 0.08, radial) * (1.0 - smoothstep(0.15, 1.0, radial));
                     float intensity = edgeProfile * (0.35 + 1.15 * bands) * doppler * 4.2;
 
                     vec3 innerCol = mix(vec3(1.35, 0.95, 1.35), vec3(1.45, 1.25, 0.95), saturate(approach * 0.5 + 0.5));

@@ -35,10 +35,47 @@ in vec3 vFeetPos;
 in vec3 vGeoNormalWorld;
 flat in int vMatId;
 
-/* RENDERTARGETS: 0 */
+#if SOLIS_RADIANCE > 0 && !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
+uniform sampler2D shadowtex1;
+uniform mat4 shadowModelView;
+uniform mat4 shadowProjection;
+uniform vec3 shadowLightPosition;
+
+// Local sunlight reflected by water, ice and glass is occluded by opaque
+// geometry even when the interpolated skylight is still close to 1.0.
+// shadowtex1 excludes the translucent receiver, avoiding self-shadowing.
+float solisGlintVisibility(vec3 p, vec3 lightDir) {
+    vec3 activeLight = mat3(gbufferModelViewInverse) * shadowLightPosition;
+    float d2 = dot(p,p);
+    if (d2 >= shadowDistance*shadowDistance || dot(activeLight,lightDir) <= 0.0) return 1.0;
+    vec3 sc = (shadowProjection * (shadowModelView * vec4(p,1.0))).xyz;
+    float distortion = getShadowDistortFactor(sc.xy);
+    vec3 uvz = distortShadowClip(sc)*0.5 + 0.5;
+    if (any(lessThanEqual(uvz,vec3(0.002))) || any(greaterThanEqual(uvz,vec3(0.998)))) return 1.0;
+    vec2 size = vec2(textureSize(shadowtex1,0));
+    if (any(lessThan(size, vec2(2.0)))) return 1.0;
+    vec2 pixel = clamp(uvz.xy * size - 0.5, vec2(0.0), size - 1.0);
+    ivec2 q = min(ivec2(floor(pixel)), ivec2(size) - 2);
+    vec2 f = pixel - vec2(q);
+    float z = uvz.z - 0.00068 * distortion;
+    vec4 taps = vec4(texelFetch(shadowtex1,q,0).r,
+                     texelFetch(shadowtex1,q+ivec2(1,0),0).r,
+                     texelFetch(shadowtex1,q+ivec2(0,1),0).r,
+                     texelFetch(shadowtex1,q+ivec2(1,1),0).r);
+    vec4 lit = step(vec4(z), taps);
+    float visible = mix(mix(lit.x,lit.y,f.x),mix(lit.z,lit.w,f.x),f.y);
+    return mix(visible,1.0,smoothstep(0.74,0.95,d2/(shadowDistance*shadowDistance)));
+}
+#endif
+
+// Atmosphere must see the light at the visible surface, not at the
+// opaque terrain behind it. On open water that can be a dark seabed.
+/* RENDERTARGETS: 0,4 */
+layout(location = 1) out vec4 outSurfaceData;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+    outSurfaceData = vec4(vLmCoord, encodeMatId(vMatId), 0.0);
     vec2 screenUV = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
     vec3 worldPos = vFeetPos + cameraPosition;
     vec3 V = safeNormalize(-vFeetPos);
@@ -65,13 +102,16 @@ void main() {
             float snellWindow = smoothstep(0.58, 0.72, NdotV);
 
             // Refracted sky & clouds visible inside Snell's Window
-            vec3 refractDir = refract(-V, N, 1.333);
-            if (dot(refractDir, refractDir) < 1e-4) refractDir = vec3(0.0, 1.0, 0.0);
-            vec3 skyAbove = evaluateOverworldSky(refractDir, sunDir, moonDir, rainStrength, frameTimeCounter, true);
-            // Bright shimmering sun ripples through Snell's window
-            vec3 Hup = safeNormalize(V + sunDir);
-            float transSparkle = pow(saturate(dot(N, Hup)), 64.0) * 1.8;
-            vec3 throughSky = skyAbove + getSunIrradiance(sunDir, rainStrength) * transSparkle;
+            vec3 throughSky = vec3(0.0);
+            if (snellWindow > 0.0) {
+                vec3 refractDir = refract(-V, N, 1.333);
+                if (dot(refractDir, refractDir) < 1e-4) refractDir = vec3(0.0, 1.0, 0.0);
+                vec3 skyAbove = evaluateOverworldSky(refractDir, sunDir, moonDir, rainStrength, frameTimeCounter, true);
+                // Bright shimmering sun ripples through Snell's window
+                vec3 Hup = safeNormalize(V + sunDir);
+                float transSparkle = pow(saturate(dot(N, Hup)), 64.0) * 1.8;
+                throughSky = (skyAbove + getSunIrradiance(sunDir, rainStrength) * transSparkle) * smoothstep(0.0,0.45,vLmCoord.y);
+            }
 
             // Total Internal Reflection (水下全反射) outside Snell's Window mirroring underwater terrain!
             vec3 R = reflect(-V, N);
@@ -81,8 +121,10 @@ void main() {
             #if WATER_SSR == 1
                 vec3 faceGeoN = (dot(vGeoNormalWorld, V) < 0.0) ? -vGeoNormalWorld : vGeoNormalWorld;
                 vec3 viewGeoN = safeNormalize(mat3(gbufferModelView) * faceGeoN);
-                vec4 underSSR = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
-                tirColor = mix(deepFallback, underSSR.rgb * 1.15, underSSR.a);
+                if (snellWindow < 1.0) {
+                    vec4 underSSR = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
+                    tirColor = mix(deepFallback, underSSR.rgb * 1.15, underSSR.a);
+                }
             #endif
 
             vec3 finalUnderSurface = mix(tirColor, throughSky, snellWindow);
@@ -121,8 +163,8 @@ void main() {
         #elif defined(DIMENSION_END)
             vec3 waterScatter = vec3(0.04, 0.03, 0.10);
         #else
-            float dayWeight = smoothstep(-0.08, 0.22, sunDir.y);
-            vec3 waterScatter = mix(vec3(0.006, 0.018, 0.042), vec3(0.032, 0.185, 0.245), dayWeight) * (0.20 + 0.80 * pow2(vLmCoord.y));
+            float dayWeight = smoothstep(-0.025, 0.53, sunDir.y);
+            vec3 waterScatter = mix(vec3(0.002, 0.006, 0.012), vec3(0.017, 0.096, 0.117), dayWeight) * (0.014 + 0.986 * pow2(vLmCoord.y));
         #endif
         vec3 refracted = bgColor * transmittance + waterScatter * (1.0 - transmittance);
 
@@ -134,7 +176,10 @@ void main() {
             vec3 skyRefl = vec3(0.06, 0.04, 0.14);
         #else
             vec3 skyRefl = evaluateOverworldSky(vec3(R.x, max(R.y, 0.02), R.z), sunDir, moonDir, rainStrength, frameTimeCounter, false);
-            skyRefl *= (0.14 + 0.86 * pow2(vLmCoord.y));
+            // Water reflects the upper hemisphere. Avoid a uniformly peach mirror at grazing angles.
+            float twilight = 1.0 - smoothstep(0.04,0.45,abs(sunDir.y));
+            skyRefl *= vLmCoord.y * (0.18 + 0.82 * vLmCoord.y)
+                     * mix(vec3(0.86,0.90,0.94),vec3(0.235,0.305,0.405),twilight);
         #endif
 
         vec3 reflection = skyRefl;
@@ -143,24 +188,51 @@ void main() {
             vec3 faceGeoN = (dot(vGeoNormalWorld, V) < 0.0) ? -vGeoNormalWorld : vGeoNormalWorld;
             vec3 viewGeoN = safeNormalize(mat3(gbufferModelView) * faceGeoN);
             vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
-            reflection = mix(skyRefl, ssr.rgb, ssr.a);
+            // The reflected scene already contains the lighting at the hit.
+            // Temper bright low-angle reflections to retain the dark bank.
+            #if defined(DIMENSION_NETHER) || defined(DIMENSION_END)
+                reflection = mix(skyRefl, ssr.rgb, ssr.a);
+            #else
+                vec3 reflectedScene = ssr.rgb * mix(1.0,0.72,twilight);
+                reflection = mix(skyRefl, reflectedScene, ssr.a);
+            #endif
         #endif
 
         // Crisp sparkling sun/moon specular glints on wave crests
         #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
             vec3 lightDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
             vec3 lightCol = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
+            lightCol *= smoothstep(0.0, 0.025, abs(sunDir.y));
             vec3 H = safeNormalize(V + lightDir);
             float ndoth = saturate(dot(N, H));
             float specTight = distributionGGX(ndoth, 0.022) * 0.22;
             float specBroad = distributionGGX(ndoth, 0.120) * 0.04;
-            reflection += lightCol * (specTight + specBroad) * pow2(vLmCoord.y);
+            #if SOLIS_RADIANCE > 0
+                float visible = solisGlintVisibility(vFeetPos,lightDir);
+                #if WATER_SSR == 1
+                    // A reflected bank intercepts the path towards the sun.
+                    visible *= 1.0 - smoothstep(0.12,0.94,ssr.a);
+                #endif
+                // Resolve a finite solar disc along the reflected ray. A sharp
+                // angular core breaks into glints on capillary waves. A broader,
+                // low-energy skirt accounts for unresolved distant slopes.
+                vec3 delta = R - lightDir;
+                float angular2 = dot(delta,delta);
+                float distanceFade = smoothstep(18.0,105.0,length(vFeetPos));
+                float radius2 = mix(0.00061,0.00124,distanceFade);
+                float disc = 1.0 - smoothstep(0.18*radius2,1.56*radius2,angular2);
+                float skirt = pow2(0.0036 / (0.0036 + angular2));
+                float glint = (disc * mix(8.7,4.8,distanceFade) + 0.34*skirt) * visible;
+                reflection += lightCol * glint * pow2(vLmCoord.y);
+            #else
+                reflection += lightCol * (specTight + specBroad) * pow2(vLmCoord.y);
+            #endif
         #endif
 
         float NdotV = max(dot(N, V), 0.02);
-        float fresnel = fresnelSchlick(NdotV, vec3(0.025)).r;
+        float fresnel = fresnelSchlick(NdotV, vec3(0.0204)).r;
         float shoreFade = smoothstep(0.0, 0.14, waterDepth);
-        vec3 finalWater = mix(refracted, reflection, saturate(fresnel * 1.15) * shoreFade);
+        vec3 finalWater = mix(refracted, reflection, saturate(fresnel) * shoreFade);
 
         outColor = vec4(max(finalWater, vec3(0.0)), 1.0);
         return;
@@ -170,10 +242,18 @@ void main() {
     // Case 2: Clear Glass, Stained Glass, Tinted Glass, Ice (Full SSR + Fresnel + Specular!)
     // =========================================================================
     vec4 texCol = texture(gtexture, vTexCoord) * vColor;
+    #if OVERLAY_GUARD == 1
+        // Unmapped translucent geometry without normals/lightmap may be mod overlays.
+        if (vMatId == MAT_DEFAULT && texCol.a < 0.999 && vColor.a < 0.999 && max(vLmCoord.x,vLmCoord.y) < 0.001) {
+            if (texCol.a < 0.001) discard;
+            outColor = vec4(srgbToLinear(texCol.rgb), texCol.a);
+            return;
+        }
+    #endif
     bool isGlassOrIce = (vMatId == MAT_GLASS || vMatId == MAT_ICE);
 
     // Do NOT discard transparent center of clear glass panes so the whole sheet reflects!
-    if (!isGlassOrIce && texCol.a < 0.01) discard;
+    if (!isGlassOrIce && texCol.a < (OVERLAY_GUARD == 1 ? 0.001 : 0.01)) discard;
 
     vec3 N = safeNormalize(vGeoNormalWorld);
     if (dot(N, V) < 0.0) N = -N;
@@ -194,13 +274,18 @@ void main() {
             vec3 directLit = vec3(0.32, 0.26, 0.48);
         #else
             vec3 skyRefl = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, false);
-            skyRefl *= (0.20 + 0.80 * pow2(vLmCoord.y));
+            skyRefl *= pow2(vLmCoord.y);
             vec3 lightDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
             vec3 lightCol = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
+            lightCol *= smoothstep(0.0, 0.025, abs(sunDir.y));
+            #if SOLIS_RADIANCE > 0
+                lightCol *= solisGlintVisibility(vFeetPos,lightDir);
+            #endif
             vec3 directLit = lightCol * saturate(dot(N, lightDir)) * INV_PI + getSkyAmbient(N, sunDir, rainStrength);
+            directLit *= smoothstep(0.0,0.58,vLmCoord.y);
         #endif
 
-        vec3 blockLit = vec3(1.0, 0.60, 0.25) * pow2(vLmCoord.x) * 1.4;
+        vec3 blockLit = vec3(1.0, 0.59, 0.29) * pow4(vLmCoord.x) * 1.62;
         vec3 surfaceTint = glassAlbedo * (directLit * (0.25 + 0.75 * vLmCoord.y) + blockLit);
 
         // High-Range Real-Time SSR Reflection on glass & ice (energy-conserving, no 1.08x boost!)
@@ -214,11 +299,12 @@ void main() {
 
         // Crisp architectural sun/moon specular highlight on glass & ice
         #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
-            vec3 lDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
-            vec3 lCol = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
-            vec3 H = safeNormalize(V + lDir);
+            vec3 H = safeNormalize(V + lightDir);
             float spec = distributionGGX(saturate(dot(N, H)), (vMatId == MAT_ICE) ? 0.08 : 0.025) * 0.24;
-            reflection += lCol * spec * pow2(vLmCoord.y);
+            #if SOLIS_RADIANCE > 0
+                spec /= 1.0 + spec * 0.04;
+            #endif
+            reflection += lightCol * spec * pow2(vLmCoord.y);
         #endif
 
         if (vMatId == MAT_ICE) {
@@ -254,11 +340,12 @@ void main() {
     #else
         vec3 skyRefl = evaluateOverworldSky(R, sunDir, moonDir, rainStrength, frameTimeCounter, false);
         vec3 lightDir = (sunDir.y >= 0.0) ? sunDir : moonDir;
-        vec3 direct = ((sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength)) * saturate(dot(N, lightDir)) * INV_PI;
+        vec3 direct = ((sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength)) * smoothstep(0.0, 0.025, abs(sunDir.y)) * saturate(dot(N, lightDir)) * INV_PI;
         direct += getSkyAmbient(N, sunDir, rainStrength);
+        direct *= smoothstep(0.0,0.58,vLmCoord.y);
     #endif
 
-    vec3 blockLit = vec3(1.0, 0.60, 0.25) * pow2(vLmCoord.x) * 1.4;
+    vec3 blockLit = vec3(1.0, 0.59, 0.29) * pow4(vLmCoord.x) * 1.62;
     vec3 surface = albedo * (direct * (0.22 + 0.78 * vLmCoord.y) + blockLit);
 
     if (vMatId == MAT_PORTAL) {

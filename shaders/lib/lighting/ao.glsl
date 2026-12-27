@@ -36,6 +36,7 @@ float computeGTAO(
         const int STEPS  = 3;
         float invMaxRad = 1.0 / (worldRadius * 2.2);
 
+        vec4 viewOrigin = projInv * vec4(uv * 2.0 - 1.0,0.0,1.0);
         float aoSum = 0.0;
 
         for (int s = 0; s < SLICES; s++) {
@@ -50,6 +51,7 @@ float computeGTAO(
             float cosGamma = clamp(dot(projN, V) / max(projNLen, 1e-5), -1.0, 1.0);
             float gamma = -sign(dot(projN, orthoDir)) * fastAcos(cosGamma);
 
+            vec4 direction = projInv * vec4(dir * (2.0 * screenRadius),0.0,0.0);
             float h1 = -1.0;
             float h2 = -1.0;
 
@@ -61,7 +63,8 @@ float computeGTAO(
                 if (uv1.x > 0.001 && uv1.x < 0.999 && uv1.y > 0.001 && uv1.y < 0.999) {
                     float d1 = textureLod(depthTex, uv1, 0.0).r;
                     if (d1 < 0.9999) {
-                        vec3 samplePos = screenToView(vec3(uv1, d1), projInv);
+                        vec4 q = viewOrigin + direction * frac + projInv[2] * (d1 * 2.0 - 1.0);
+                        vec3 samplePos = q.xyz / max(q.w,1e-6);
                         vec3 diff = samplePos - viewPos;
                         float lenSq = dot(diff, diff);
                         float invLen = inversesqrt(max(lenSq, 1e-6));
@@ -74,7 +77,8 @@ float computeGTAO(
                 if (uv2.x > 0.001 && uv2.x < 0.999 && uv2.y > 0.001 && uv2.y < 0.999) {
                     float d2 = textureLod(depthTex, uv2, 0.0).r;
                     if (d2 < 0.9999) {
-                        vec3 samplePos = screenToView(vec3(uv2, d2), projInv);
+                        vec4 q = viewOrigin - direction * frac + projInv[2] * (d2 * 2.0 - 1.0);
+                        vec3 samplePos = q.xyz / max(q.w,1e-6);
                         vec3 diff = samplePos - viewPos;
                         float lenSq = dot(diff, diff);
                         float invLen = inversesqrt(max(lenSq, 1e-6));

@@ -271,3 +271,17 @@ option.VIGNETTE_STRENGTH.comment=在屏幕四角添加微妙的镜头自然暗�
 value.VIGNETTE_STRENGTH.0.0=关 (0.0)
 value.VIGNETTE_STRENGTH.0.25=轻微电影感 (0.25)
 value.VIGNETTE_STRENGTH.0.55=强烈胶片感 (0.55)
+
+option.SOLIS_RADIANCE=曜光
+value.SOLIS_RADIANCE.0=经典
+value.SOLIS_RADIANCE.1=琥珀
+value.SOLIS_RADIANCE.2=浓郁
+option.SOLIS_RADIANCE.comment=控制暮光层次、云缘透射、逆光叶片与光束。 浓郁模式额外计算透过彩色玻璃的体积光，需启用彩色阴影。
+option.OVERLAY_GUARD=投影与细线保护
+option.OVERLAY_GUARD.comment=减轻高反差线框的历史残影，保留低透明度叠层。独立渲染的投影由模组控制。
+option.CLOUD_BATCH=云采样合批
+option.CLOUD_BATCH.comment=集中计算本帧的云采样点，保留原步数。异常时可关闭。
+value.OVERLAY_GUARD.0=关
+value.OVERLAY_GUARD.1=开
+value.CLOUD_BATCH.0=关
+value.CLOUD_BATCH.1=开

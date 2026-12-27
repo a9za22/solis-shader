@@ -104,7 +104,7 @@ void main() {
                 skyEnv *= mix(1.0, mix(1.05, 1.65, smoothstep(0.0, 0.65, R.y)), rainStrength * dayW);
             }
 
-            vec3 nightIndoorFloor = vec3(0.045, 0.062, 0.098) * (0.35 + 0.65 * saturate(R.y * 0.5 + 0.5));
+            vec3 nightIndoorFloor = vec3(0.045, 0.062, 0.098) * mix(0.075,1.0,skyLight) * (0.35 + 0.65 * saturate(R.y * 0.5 + 0.5));
             // Balanced desaturation keeps brushed steel crisp silver-white without blue/green plastic cast
             float envLuma = luminance(skyEnv);
             vec3 roughSky = mix(skyEnv, vec3(envLuma) * vec3(0.97, 0.98, 1.00), saturate(roughness * 0.78 + (isMetal ? 0.34 : 0.08)));
@@ -112,11 +112,11 @@ void main() {
             vec3 groundedSky = mix(metalGround, roughSky, smoothstep(-0.16, 0.10, R.y));
             float sunSpec = pow(saturate(dot(R, sunDir)), mix(28.0, 8.0, roughness)) * dayW * (1.0 - rainStrength * 0.78);
             groundedSky += vec3(1.15, 1.05, 0.92) * sunSpec * 0.55;
-            vec3 envRefl = max(groundedSky * (0.18 + 0.82 * pow2(skyLight)), nightIndoorFloor);
+            vec3 envRefl = max(groundedSky * (skyLight * (0.22 + 0.78 * skyLight)), nightIndoorFloor);
             // Blocklight specular sheen on glossy armor/metals indoors or at night
             float blockL = col4.r;
             if (blockL > 0.05) {
-                envRefl += vec3(1.0, 0.62, 0.28) * (pow2(blockL) * 0.45);
+                envRefl += vec3(1.0, 0.62, 0.28) * (pow4(blockL) * 0.28);
             }
         #endif
 

@@ -1,98 +1,104 @@
-#include "/lib/settings.glsl"
-#include "/lib/common/math.glsl"
-#include "/lib/common/space.glsl"
+#include "/programs/atmosphere.glsl"
 #include "/lib/atmosphere/clouds.glsl"
 #include "/lib/post/taa.glsl"
-
-uniform sampler2D colortex0;
 uniform sampler2D colortex6;  // Temporal volumetric cloud history
-uniform sampler2D depthtex0;
 uniform sampler2D noisetex;
 uniform sampler3D colortex9;  // Pre-baked 128^3 3D Perlin-Worley cloud shape volume
 uniform sampler3D colortex10; // Pre-baked 32^3 3D Worley cloud detail volume
-uniform sampler2D colortex11; // Pre-baked 512^2 Weather/Type/Cirrus/Caustics LUT
-
-uniform mat4 gbufferModelViewInverse;
-uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferPreviousModelView;
 uniform mat4 gbufferPreviousProjection;
-uniform vec3 cameraPosition;
 uniform vec3 previousCameraPosition;
-uniform vec3 sunPosition;
-uniform vec3 moonPosition;
-uniform float rainStrength;
-uniform float frameTimeCounter;
-uniform int frameCounter;
-uniform int isEyeInWater;
-
-in vec2 vTexCoord;
-
+uniform float frameTime;
+uniform sampler2D colortex8;
+#include "/programs/cloud_ray.glsl"
 /* RENDERTARGETS: 0,6 */
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outCloudHistory;
 
 void main() {
-    vec3 scene = textureLod(colortex0, vTexCoord, 0.0).rgb;
+    float depth = texelFetch(depthtex0, ivec2(gl_FragCoord.xy), 0).r;
+    vec3 scene = solisAtmosphere(depth);
 
     #if defined(DIMENSION_NETHER) || defined(DIMENSION_END) || VOLUMETRIC_CLOUDS == 0
         outColor = vec4(scene, 1.0);
-        outCloudHistory = vec4(0.0, 0.0, 0.0, -1.0);
+        outCloudHistory = vec4(0.0, 0.0, 0.0, -512.0);
         return;
     #else
         if (isEyeInWater == 1) {
             outColor = vec4(scene, 1.0);
-            outCloudHistory = vec4(0.0, 0.0, 0.0, -1.0);
+            outCloudHistory = vec4(0.0, 0.0, 0.0, -512.0);
             return;
         }
 
-        float depth = textureLod(depthtex0, vTexCoord, 0.0).r;
         // Fast sky-only early out for foreground terrain when camera is below the cloud deck
-        if (depth < 0.99999 && cameraPosition.y < 480.0) {
+        if (depth < 0.99999 && (cameraPosition.y < 480.0 || depth < 0.565)) {
             outColor = vec4(scene, 1.0);
-            outCloudHistory = vec4(0.0, 0.0, 0.0, -1.0);
+            outCloudHistory = vec4(0.0, 0.0, 0.0, -512.0);
             return;
         }
 
-        // =====================================================================
-        // 2x2 Checkerboard Temporal Cloud Upsampling (Horizon Zero Dawn / Photon!)
-        // Raymarches 1/4 pixels per frame at full 3D quality -> 4x speedup, 0 loss!
-        // =====================================================================
+        // Two consecutive phase cycles cover both column parities even when
+        // the camera translates by exactly one screen pixel on every frame.
         ivec2 px = ivec2(gl_FragCoord.xy);
-        bool activeCloudPx = (((px.x & 1) + ((px.y & 1) << 1)) == (frameCounter & 3));
+        bool activeCloudPx = (((px.x & 1) + ((px.y & 1) << 1)) == ((frameCounter & 3) ^ ((frameCounter >> 2) & 1)));
 
-        vec2 prevUV = reprojectToPreviousUV(
-            vTexCoord, 1.0,
-            gbufferProjectionInverse, gbufferModelViewInverse,
-            gbufferPreviousModelView, gbufferPreviousProjection,
-            cameraPosition, previousCameraPosition
-        );
-        bool validHistory = (frameCounter > 4) &&
-                            (prevUV.x > 0.002 && prevUV.x < 0.998 && prevUV.y > 0.002 && prevUV.y < 0.998);
-        vec4 prevClouds = validHistory ? textureLod(colortex6, prevUV, 0.0) : vec4(0.0, 0.0, 0.0, -1.0);
-        if (prevClouds.a < 0.0) validHistory = false;
+        // Use a direction (w=0), so head bob and camera translation don't move
+        // a far sky as if it were terrain. Match the 1.45x cloud origin and wind.
+        vec3 skyRay = mat3(gbufferModelViewInverse) *
+                      (gbufferProjectionInverse * vec4(vTexCoord * 2.0 - 1.0, 1.0, 1.0)).xyz;
+        vec3 delta = (cameraPosition - previousCameraPosition) * vec3(1.45, 1.0, 1.45);
+        delta.xz += vec2(8.5, -3.4) * clamp(frameTime, 0.0, 0.10);
+        // Approximate the centroid of the visible cloud deck below the layer.
+        // High altitude, near-horizontal and downward rays use rotation only.
+        float deck = mix(792.0, 735.0, rainStrength);
+        float invD = max(skyRay.y, 0.0) / max(deck - cameraPosition.y, 200.0);
+        invD *= 1.0 - smoothstep(400.0, 520.0, cameraPosition.y);
+        vec3 previousRay = mat3(gbufferPreviousModelView) * (skyRay + delta * invD);
+        vec4 prevClip = gbufferPreviousProjection * vec4(previousRay, 0.0);
+        vec2 prevUV = prevClip.w > 1e-6 ? prevClip.xy * (0.5 / prevClip.w) + 0.5 : vec2(-2.0);
+        vec2 dim = vec2(textureSize(colortex6,0));
+        vec2 margin = vec2(0.125) / dim;
+        bool validHistory = (frameCounter > 4) && depth >= 0.99999 &&
+                            distance(cameraPosition, previousCameraPosition) < 32.0 &&
+                            all(greaterThanEqual(prevUV,margin)) && all(lessThanEqual(prevUV,1.0 - margin));
+        vec4 prevClouds = validHistory ? textureLod(colortex6, clamp(prevUV,0.5/dim,1.0-0.5/dim), 0.0) : vec4(0.0, 0.0, 0.0, -512.0);
+        if (!(prevClouds.a >= 0.0 && prevClouds.a <= 1.0) || any(isnan(prevClouds.rgb)) || any(isinf(prevClouds.rgb))) validHistory = false;
+
+        // Compensate the bilinear footprint in the direction with the largest
+        // fractional motion. The history sentinel keeps silhouettes out of this filter.
+        vec2 drift = (prevUV - vTexCoord) * dim;
+        if (validHistory && dot(drift,drift) > 0.0001) {
+            vec2 f = fract(drift);
+            vec2 blur = f * (1.0 - f);
+            vec2 dx = blur.x > blur.y ? vec2(1.0/dim.x,0) : vec2(0,1.0/dim.y);
+            vec4 a = textureLod(colortex6, clamp(prevUV - dx, 0.5/dim, 1.0-0.5/dim), 0.0);
+            vec4 b = textureLod(colortex6, clamp(prevUV + dx, 0.5/dim, 1.0-0.5/dim), 0.0);
+            if (a.a >= 0.0 && b.a >= 0.0 && a.a <= 1.0 && b.a <= 1.0 &&
+                !any(isnan(a.rgb)) && !any(isnan(b.rgb)) && !any(isinf(a.rgb)) && !any(isinf(b.rgb))) {
+                vec4 adjust = (2.0 * prevClouds - a - b) * (0.42 * max(blur.x,blur.y));
+                prevClouds = clamp(prevClouds + adjust, vec4(0.0), vec4(65000.0,65000.0,65000.0,1.0));
+            }
+        }
 
         vec4 finalClouds;
         if (!activeCloudPx && validHistory) {
-            // Reuse subpixel-reprojected cloud result on 3/4 of sky pixels (converges to 100% full res in 4 frames!)
+            // Reuse history only for inactive pixels with valid reprojection.
             finalClouds = prevClouds;
         } else {
-            vec3 viewPos = screenToView(vec3(vTexCoord, 1.0), gbufferProjectionInverse);
-            vec3 feetPos = viewToFeet(viewPos, gbufferModelViewInverse);
-            vec3 rayDir  = safeNormalize(feetPos);
-
-            vec3 sunDir  = safeNormalize(mat3(gbufferModelViewInverse) * sunPosition);
-            vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
-
-            vec4 fresh = renderVolumetricClouds(
-                noisetex, colortex11, colortex9, colortex10,
-                rayDir, cameraPosition, sunDir, moonDir,
-                4000.0, frameTimeCounter, rainStrength,
-                gl_FragCoord.xy, frameCounter >> 2
-            );
-
+            vec4 fresh;
+            #if CLOUD_BATCH == 1
+                if (activeCloudPx && frameCounter > 4) {
+                    fresh = texelFetch(colortex8, px / 2, 0);
+                } else
+            #endif
+            {
+                // New silhouettes, first frames and disocclusions need a full fresh ray.
+                fresh = solisCloudRay(gl_FragCoord.xy / vec2(textureSize(depthtex0, 0)), gl_FragCoord.xy, depth);
+            }
             if (validHistory) {
                 float camMove = length(prevUV - vTexCoord);
-                float histW = mix(0.72, 0.10, saturate(camMove * 38.0));
+                float histW = mix(mix(0.82, 0.80, smoothstep(0.04, 0.80, length(drift))),
+                                  0.10, saturate(camMove * 38.0));
                 finalClouds = mix(fresh, prevClouds, histW);
             } else {
                 finalClouds = fresh;
@@ -101,6 +107,6 @@ void main() {
 
         vec3 blended = scene * finalClouds.a + finalClouds.rgb;
         outColor = vec4(max(blended, vec3(0.0)), 1.0);
-        outCloudHistory = finalClouds;
+        outCloudHistory = depth < 0.99999 ? vec4(0.0, 0.0, 0.0, -512.0) : finalClouds;
     #endif
 }

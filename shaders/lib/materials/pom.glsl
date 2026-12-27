@@ -8,6 +8,7 @@
 vec2 applyLabPBRParallax(
     sampler2D normalSampler,
     vec2 texCoord,
+    vec2 uvDx, vec2 uvDy,
     vec2 midTexCoord,
     vec2 tileHalfSize,
     vec3 viewDirTS,
@@ -19,8 +20,8 @@ vec2 applyLabPBRParallax(
     #if POM_ENABLED == 0 || LABPBR_ENABLED == 0
         return texCoord;
     #else
-        if (viewDist > 36.0) return texCoord;
-        vec4 baseN = texture(normalSampler, texCoord);
+        if (viewDist >= 36.0 || any(lessThanEqual(tileHalfSize, vec2(1e-6))) || any(greaterThan(tileHalfSize, vec2(0.5)))) return texCoord;
+        vec4 baseN = textureGrad(normalSampler, texCoord, uvDx, uvDy);
         // If height channel is flat 1.0 or 0.0 everywhere, skip raymarch
         if (baseN.a >= 0.995 || baseN.a <= 0.005) return texCoord;
 
@@ -32,14 +33,15 @@ vec2 applyLabPBRParallax(
         float currentLayerDepth = 0.0;
 
         vec2 p = (viewDirTS.xy / max(abs(viewDirTS.z), 0.25)) * pomDepth;
-        vec2 deltaUV = p / float(steps);
 
         vec2 tileMin = midTexCoord - tileHalfSize;
         vec2 tileSize = max(tileHalfSize * 2.0, vec2(1e-5));
 
+        vec2 deltaUV = p * tileSize / float(steps);
         vec2 currUV = texCoord;
         float currHeight = baseN.a;
 
+        float prevHeight = currHeight;
         for (int i = 0; i < 64; i++) {
             if (i >= steps) break;
             if (currentLayerDepth >= (1.0 - currHeight)) break;
@@ -49,21 +51,19 @@ vec2 applyLabPBRParallax(
             vec2 localUV = fract((currUV - tileMin) / tileSize);
             vec2 wrappedUV = tileMin + localUV * tileSize;
 
-            currHeight = textureGrad(normalSampler, wrappedUV, dFdx(texCoord), dFdy(texCoord)).a;
+            prevHeight = currHeight;
+            currHeight = textureGrad(normalSampler, wrappedUV, uvDx, uvDy).a;
             currentLayerDepth += layerDepth;
         }
 
         // Linear interpolation with previous step for smooth silhouettes
         vec2 prevUV = currUV + deltaUV;
-        vec2 prevWrapped = tileMin + fract((prevUV - tileMin) / tileSize) * tileSize;
-        vec2 currWrapped = tileMin + fract((currUV - tileMin) / tileSize) * tileSize;
 
         float afterDepth  = (1.0 - currHeight) - currentLayerDepth;
-        float prevHeight  = textureGrad(normalSampler, prevWrapped, dFdx(texCoord), dFdy(texCoord)).a;
         float beforeDepth = (1.0 - prevHeight) - (currentLayerDepth - layerDepth);
         float weight = saturate(afterDepth / min(afterDepth - beforeDepth, -1e-4));
 
-        vec2 finalUV = mix(currWrapped, prevWrapped, weight);
+        vec2 finalUV = tileMin + fract((mix(currUV, prevUV, weight) - tileMin) / tileSize) * tileSize;
         pomShadow = saturate(1.0 - currentLayerDepth * 0.45);
         return finalUV;
     #endif

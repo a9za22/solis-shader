@@ -22,19 +22,20 @@ vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize) {
     vec2 offset12 = w2 / max(w12, vec2(1e-5));
 
     vec2 invSize = 1.0 / texSize;
+    vec2 first = 0.5 * invSize, last = 1.0 - first;
     vec2 tc0  = (tc1 - 1.0) * invSize;
     vec2 tc3  = (tc1 + 2.0) * invSize;
     vec2 tc12 = (tc1 + offset12) * invSize;
 
     vec3 result = vec3(0.0);
-    result += texture(tex, clamp(vec2(tc12.x, tc0.y),  vec2(0.001), vec2(0.999))).rgb * (w12.x * w0.y);
-    result += texture(tex, clamp(vec2(tc0.x,  tc12.y), vec2(0.001), vec2(0.999))).rgb * (w0.x  * w12.y);
-    result += texture(tex, clamp(vec2(tc12.x, tc12.y), vec2(0.001), vec2(0.999))).rgb * (w12.x * w12.y);
-    result += texture(tex, clamp(vec2(tc3.x,  tc12.y), vec2(0.001), vec2(0.999))).rgb * (w3.x  * w12.y);
-    result += texture(tex, clamp(vec2(tc12.x, tc3.y),  vec2(0.001), vec2(0.999))).rgb * (w12.x * w3.y);
+    result += texture(tex, clamp(vec2(tc12.x, tc0.y),  first, last)).rgb * (w12.x * w0.y);
+    result += texture(tex, clamp(vec2(tc0.x,  tc12.y), first, last)).rgb * (w0.x  * w12.y);
+    result += texture(tex, clamp(vec2(tc12.x, tc12.y), first, last)).rgb * (w12.x * w12.y);
+    result += texture(tex, clamp(vec2(tc3.x,  tc12.y), first, last)).rgb * (w3.x  * w12.y);
+    result += texture(tex, clamp(vec2(tc12.x, tc3.y),  first, last)).rgb * (w12.x * w3.y);
 
     float norm = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) + (w12.x * w3.y);
-    return max(result / max(norm, 1e-5), vec3(0.0));
+    return result / max(norm, 1e-5);
 }
 
 // Reproject current screen coordinate into previous frame's UV
@@ -54,6 +55,7 @@ vec2 reprojectToPreviousUV(
     vec3 prevFeet = (depth >= 0.9999) ? feetPos : (feetPos + (camPos - prevCamPos));
     vec4 prevView = prevMV * vec4(prevFeet, 1.0);
     vec4 prevClip = prevProj * prevView;
+    if (prevClip.w <= 1e-6) return vec2(-2.0);
     return (prevClip.xy / max(prevClip.w, 1e-6)) * 0.5 + 0.5;
 }
 
@@ -80,13 +82,16 @@ vec3 computeTAA(
     float entityHandFlag,
     int frame
 ) {
-    vec3 current = texture(currTex, uv).rgb;
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    vec3 current = texelFetch(currTex, px, 0).rgb;
     #if TAA_ENABLED == 0
         return current;
     #else
-        if (entityHandFlag > 0.75 || frame < 2) return current;
+        // Discard both sky and geometry history after teleports and coordinate rebases.
+        if (entityHandFlag > 0.75 || frame < 2 || distance(camPos, prevCamPos) >= 32.0) return current;
 
         vec2 texel = 1.0 / viewSize;
+        ivec2 last = textureSize(currTex, 0) - 1;
         float closestDepth = 1.0;
         vec2 closestUV = uv;
         vec3 m1 = vec3(0.0);
@@ -95,26 +100,27 @@ vec3 computeTAA(
         // Cross-5 + 3x3 variance clamp preserves crisp 16x16 pixel boundaries
         for (int y = -1; y <= 1; y++) {
             for (int x = -1; x <= 1; x++) {
-                vec2 sUV = clamp(uv + vec2(float(x), float(y)) * texel, vec2(0.001), vec2(0.999));
-                float d = texture(depthTex, sUV).r;
+                ivec2 tap = clamp(px + ivec2(x,y), ivec2(0), last);
+                float d = texelFetch(depthTex, tap, 0).r;
                 if (d < closestDepth) {
                     closestDepth = d;
-                    closestUV = sUV;
+                    closestUV = (vec2(tap) + 0.5) * texel;
                 }
-                vec3 sCol = rgbToYCoCg(compressHDR(texture(currTex, sUV).rgb));
+                vec3 sCol = rgbToYCoCg(compressHDR((x == 0 && y == 0) ? current : texelFetch(currTex, tap, 0).rgb));
                 m1 += sCol;
                 m2 += sCol * sCol;
             }
         }
 
         // Remove current-frame subpixel jitter BEFORE reprojecting -> zero static pixel swim!
-        vec2 currJitterUV = getTaaJitterNdc(frame, viewSize) * 0.5;
+        // Deferred sky rays are evaluated at the pixel center, not at a jittered vertex.
+        vec2 currJitterUV = closestDepth >= 0.99999 ? vec2(0.0) : getTaaJitterNdc(frame, viewSize) * 0.5;
         vec2 unjitteredUV = closestUV - currJitterUV;
         vec2 prevUV = reprojectToPreviousUV(unjitteredUV, closestDepth, projInv, mvInv, prevMV, prevProj, camPos, prevCamPos);
         // Apply delta back to pixel center (not closestUV corner)
         prevUV += (uv - closestUV);
 
-        if (prevUV.x <= 0.001 || prevUV.x >= 0.999 || prevUV.y <= 0.001 || prevUV.y >= 0.999) {
+        if (!(prevUV.x > 0.0 && prevUV.x < 1.0 && prevUV.y > 0.0 && prevUV.y < 1.0)) {
             return current;
         }
 
@@ -125,7 +131,8 @@ vec3 computeTAA(
         vec3 boxMax = mean + stdDev * gamma;
 
         vec3 historyRaw = sampleCatmullRom(historyTex, prevUV, viewSize);
-        vec3 historyYCoCg = rgbToYCoCg(compressHDR(historyRaw));
+        if (any(isnan(historyRaw)) || any(isinf(historyRaw))) return current;
+        vec3 historyYCoCg = rgbToYCoCg(compressHDR(max(historyRaw, vec3(0.0))));
         historyYCoCg = clamp(historyYCoCg, boxMin, boxMax);
 
         vec3 currComp = compressHDR(current);
@@ -135,6 +142,12 @@ vec3 computeTAA(
         float velocity = length((uv - prevUV) * viewSize);
         float blend = mix(0.76, 0.38, saturate(velocity * 0.18));
         if (entityHandFlag > 0.25) blend *= 0.50;
+        #if OVERLAY_GUARD == 1
+            // Limit stale coverage on thin, high-contrast lines. No material-ID guesses.
+            vec3 delta = abs(rgbToYCoCg(currComp) - historyYCoCg);
+            float isolated = smoothstep(0.065, 0.24, abs(rgbToYCoCg(currComp).x - mean.x));
+            blend *= 1.0 - 0.86 * isolated * smoothstep(0.06, 0.25, max3(delta));
+        #endif
 
         return max(expandHDR(mix(currComp, histComp, blend)), vec3(0.0));
     #endif

@@ -29,6 +29,7 @@ layout(location = 3) out vec4 outMeta;
 
 void main() {
     vec2 uv = vTexCoord;
+    vec2 uvDx = dFdx(vTexCoord), uvDy = dFdy(vTexCoord);
     float pomShadow = 1.0;
 
     // View direction in tangent space for LabPBR POM
@@ -37,10 +38,10 @@ void main() {
     float viewDist = length(vViewPos);
 
     if (!isFoliageMat(vMatId)) {
-        uv = applyLabPBRParallax(normals, vTexCoord, vMidTexCoord, vTileHalfSize, viewDirTS, viewDist, pomShadow);
+        uv = applyLabPBRParallax(normals, vTexCoord, uvDx, uvDy, vMidTexCoord, vTileHalfSize, viewDirTS, viewDist, pomShadow);
     }
 
-    vec4 texCol = texture(gtexture, uv);
+    vec4 texCol = textureGrad(gtexture, uv, uvDx, uvDy);
     float cutoff = max(alphaTestRef, 0.1);
     if (texCol.a < cutoff) discard;
 
@@ -52,12 +53,17 @@ void main() {
     vec4 normalSample = vec4(0.5, 0.5, 1.0, 1.0);
     vec4 specSample   = vec4(0.0);
     #if LABPBR_ENABLED == 1
-        normalSample = texture(normals, uv);
-        specSample   = texture(specular, uv);
+        normalSample = textureGrad(normals, uv, uvDx, uvDy);
+        specSample   = textureGrad(specular, uv, uvDx, uvDy);
     #endif
 
     vec2 atlasSz = vec2(max(atlasSize.x, 256), max(atlasSize.y, 256));
-    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz, viewDist);
+    vec2 extent = max(vTileHalfSize - 0.5 / atlasSz, vec2(0.0));
+    vec4 bounds = vec4(vMidTexCoord - extent, vMidTexCoord + extent);
+    if (any(lessThanEqual(extent, vec2(0.0))) || any(greaterThan(abs(uv-vMidTexCoord), vTileHalfSize + 1e-5))) {
+        bounds = vec4(0.0, 0.0, 1.0, 1.0);
+    }
+    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz, viewDist, uvDx, uvDy, bounds);
 
     vec3 geoNormalWorld = safeNormalize(vTBNWorld[2]);
     vec3 perturbedWorld = safeNormalize(vTBNWorld * mat.tangentNormal);

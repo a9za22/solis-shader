@@ -93,22 +93,30 @@ vec3 evaluateDirectLighting(
 
 // Physically-curved blocklight contribution with optional per-block temperature
 vec3 evaluateBlockLight(float blockLight, vec3 albedo, int matId, float emissionStrength) {
-    // Non-linear falloff feels far more atmospheric than linear vanilla lightmap
-    float bl = pow(saturate(blockLight), 2.8) * 1.45 + pow(saturate(blockLight), 6.0) * 1.25;
-
-    vec3 tint = vec3(1.00, 0.58, 0.24); // Warm cozy 2600K baseline
+    // The vanilla lightmap stores the strongest level, not the colour or
+    // distance to a lamp. Let the warm core fall into a neutral penumbra.
+    float level = saturate(blockLight);
+    float l2 = level * level;
+    float l4 = l2 * l2;
+    float bl = l2 * (0.09 + 0.78 * l2) + l4 * (0.86 * level + 5.9 * l4);
+    vec3 tint = mix(vec3(1.0,0.64,0.40),vec3(1.0,0.54,0.265),smoothstep(0.07,0.78,level));
     #if BLOCKLIGHT_TEMP_ENABLED == 1
-        if (isEmissiveMat(matId)) {
-            tint = getEmissiveTint(matId);
-        }
+        if (isEmissiveMat(matId)) tint = getEmissiveTint(matId);
     #endif
-
-    vec3 lit = albedo * tint * bl * 1.85;
+    // Keep the source's own texture readable under bloom.
+    vec3 lit = albedo * tint * bl * (1.0 - 0.72 * saturate(emissionStrength));
 
     // Self-emissive surface glow (feeds physical Bloom cleanly)
     if (emissionStrength > 0.01) {
         vec3 emColor = isEmissiveMat(matId) ? mix(albedo, getEmissiveTint(matId), 0.45) : albedo;
         float emScale = (matId == MAT_EMIT_LAVA) ? (3.6 * float(NETHER_LAVA_GLOW)) : 2.8;
+        float flame = smoothstep(0.14, 0.66, max3(albedo));
+        if (matId == MAT_EMIT_FIRE || matId == MAT_EMIT_SOUL) {
+            // Boost the luminous portion of a flame without turning the handle white.
+            emScale *= 0.38 + 16.5 * flame;
+        } else if (matId == MAT_EMIT_AQUA) {
+            emScale *= 0.85 + 1.48 * flame;
+        }
         lit += emColor * (emissionStrength * emScale);
     }
 

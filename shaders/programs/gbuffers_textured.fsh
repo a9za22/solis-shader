@@ -15,7 +15,7 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     vec4 col = texture(gtexture, vTexCoord) * vColor;
-    if (col.a < max(alphaTestRef, 0.01)) discard;
+    if (col.a < max(alphaTestRef, OVERLAY_GUARD == 1 ? 0.001 : 0.01)) discard;
 
     vec3 albedo = srgbToLinear(col.rgb);
 

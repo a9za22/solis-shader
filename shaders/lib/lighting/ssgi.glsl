@@ -47,8 +47,7 @@ vec3 computeSSGI(
 
         vec3 giSum = vec3(0.0);
 
-        for (int r = 0; r < 4; r++) {
-            if (r >= rayCount) break;
+        for (int r=0; r<rayCount; ++r) {
 
             vec2 rnd = temporalNoise2D(pixelPos + vec2(float(r) * 23.1, float(r) * 11.7), frame + r * 7);
             vec3 rayDirView = safeNormalize(basis * cosineSampleHemisphere(rnd));
@@ -60,8 +59,7 @@ vec3 computeSSGI(
             vec3 endScr = viewToScreen(startView + rayDirView * rayDist, proj);
             vec3 deltaScr = endScr - startScr;
 
-            for (int s = 1; s <= 6; s++) {
-                if (s > marchSteps) break;
+            for (int s=1; s<=marchSteps; ++s) {
                 float t = float(s) / float(marchSteps);
                 vec3 scr = startScr + deltaScr * (t * t);
                 if (scr.x <= 0.005 || scr.x >= 0.995 || scr.y <= 0.005 || scr.y >= 0.995 || scr.z >= 0.9995 || scr.z <= 0.0) {

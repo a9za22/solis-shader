@@ -43,7 +43,7 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     vec4 texCol = texture(gtexture, vTexCoord) * vColor;
-    if (texCol.a < 0.01) discard;
+    if (texCol.a < (OVERLAY_GUARD == 1 ? 0.001 : 0.01)) discard;
 
     vec3 albedo = srgbToLinear(texCol.rgb);
     int matId = classifyBlockId(blockEntityId);

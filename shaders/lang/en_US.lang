@@ -271,3 +271,17 @@ option.VIGNETTE_STRENGTH.comment=Adds subtle natural lens corner falloff.
 value.VIGNETTE_STRENGTH.0.0=Off (0.0)
 value.VIGNETTE_STRENGTH.0.25=Subtle Filmic (0.25)
 value.VIGNETTE_STRENGTH.0.55=Strong Film (0.55)
+
+option.SOLIS_RADIANCE=Radiance
+value.SOLIS_RADIANCE.0=Classic
+value.SOLIS_RADIANCE.1=Amber
+value.SOLIS_RADIANCE.2=Vivid
+option.SOLIS_RADIANCE.comment=Twilight, cloud edges, transmitted foliage and shafts. Vivid adds glass-tinted shafts when colored shadows are enabled.
+option.OVERLAY_GUARD=Overlay guard
+option.OVERLAY_GUARD.comment=Reduce history trails on fine edges and retain faint overlays. Separate targets remain under mod control.
+option.CLOUD_BATCH=Batched cloud rays
+option.CLOUD_BATCH.comment=Group active samples without changing step counts. Turn off for troubleshooting.
+value.OVERLAY_GUARD.0=Off
+value.OVERLAY_GUARD.1=On
+value.CLOUD_BATCH.0=Off
+value.CLOUD_BATCH.1=On

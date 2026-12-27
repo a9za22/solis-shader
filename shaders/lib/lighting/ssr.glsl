@@ -22,7 +22,7 @@ vec4 traceScreenSpaceReflection(
     int frame,
     float roughness
 ) {
-    if (viewReflDir.z > 0.55) return vec4(0.0);
+    if (roughness >= 0.85 || viewReflDir.z >= 0.55) return vec4(0.0);
 
     // Offset ray origin along geometric normal to avoid grazing self-intersection
     float viewDist = abs(viewPos.z);
@@ -90,6 +90,7 @@ vec4 traceScreenSpaceReflection(
             float hi = currT;
             vec2 bestUV = scr.xy;
             float bestRayZ = rayZ;
+            float refinedDepth = sceneDepth;
             for (int b = 0; b < 5; b++) {
                 float mid = 0.5 * (lo + hi);
                 vec3 mScr = startScr + deltaScr * mid;
@@ -100,11 +101,11 @@ vec4 traceScreenSpaceReflection(
                     hi = mid;
                     bestUV = mScr.xy;
                     bestRayZ = mRayZ;
+                    refinedDepth = mDepth;
                 } else {
                     lo = mid;
                 }
             }
-            float refinedDepth = textureLod(depthTex, bestUV, 0.0).r;
             float refinedDiff = fastViewZ(refinedDepth, proj) - bestRayZ;
             float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
             if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&

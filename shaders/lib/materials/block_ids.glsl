@@ -64,11 +64,11 @@ int classifyBlockId(int rawId) {
 }
 
 float encodeMatId(int matId) {
-    return (float(matId) + 0.5) / 255.0;
+    return float(matId) / 255.0;
 }
 
 int decodeMatId(float encoded) {
-    return int(floor(encoded * 255.0));
+    return int(floor(encoded * 255.0 + 0.5));
 }
 
 bool isFoliageMat(int matId) {

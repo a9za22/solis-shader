@@ -6,6 +6,10 @@
 // Defaults match HIGH profile + Style 0 (Sunlit Natural)
 // =============================================================================
 
+#define SOLIS_RADIANCE 1 // [0 1 2]
+#define CLOUD_BATCH 1 // [0 1]
+#define OVERLAY_GUARD 1 // [0 1]
+
 // --- Color Style ---
 #define COLOR_STYLE 0 // [0 1 2 3]
 

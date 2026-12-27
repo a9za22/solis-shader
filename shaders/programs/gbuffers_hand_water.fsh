@@ -50,6 +50,7 @@ void main() {
         vec3 moonDir = safeNormalize(mat3(gbufferModelViewInverse) * moonPosition);
         vec3 lDir    = (sunDir.y >= 0.0) ? sunDir : moonDir;
         vec3 lCol    = (sunDir.y >= 0.0) ? getSunIrradiance(sunDir, rainStrength) : getMoonIrradiance(moonDir, rainStrength);
+        lCol *= smoothstep(0.0, 0.025, abs(sunDir.y));
         float ndotl  = saturate(dot(N, lDir) * 0.72 + 0.28);
         direct = lCol * (ndotl * INV_PI * 0.75) + getSkyAmbient(N, sunDir, rainStrength) * 0.85;
     #endif

@@ -8,6 +8,7 @@ in vec4 mc_Entity;
 
 uniform vec3 cameraPosition;
 uniform mat4 gbufferModelViewInverse;
+uniform mat4 gbufferModelView;
 uniform float frameTimeCounter;
 uniform float viewWidth;
 uniform float viewHeight;
@@ -35,6 +36,7 @@ void main() {
         vec3 wp = feetPos.xyz + cameraPosition;
         float bob = sin(wp.x * 1.4 + frameTimeCounter * 2.2) * cos(wp.z * 1.3 + frameTimeCounter * 1.8) * 0.025 * float(WATER_WAVE_STRENGTH);
         feetPos.y += bob;
+        viewPos = gbufferModelView * feetPos;
     }
 
     vFeetPos = feetPos.xyz;

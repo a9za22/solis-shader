@@ -29,6 +29,16 @@ vec3 computeWaterNormal(vec3 worldPos, vec3 geoNormalWorld, float time, float ra
     float hz = evaluateWaterHeight(worldPos.xz + vec2(0.0, eps), time, highFade);
 
     vec2 grad = vec2(h0 - hx, h0 - hz) * (waveAmp / eps);
+    #if SOLIS_RADIANCE > 0
+        // Two short gravity-capillary trains ride on the four original bands.
+        // Their world-space slopes modulate reflection without moving shore vertices.
+        vec2 p = worldPos.xz;
+        vec2 phase = vec2(dot(p,vec2(7.9,4.8)),dot(p,vec2(-5.6,12.3)));
+        phase += vec2(3.7,-4.75)*time + vec2(4.2,-3.3)*h0;
+        vec2 slope = cos(phase) * vec2(0.013,0.010);
+        grad += (vec2(0.85,0.52)*slope.x + vec2(-0.41,0.91)*slope.y)
+              * (float(WATER_WAVE_STRENGTH) * exp(-camDist*0.021));
+    #endif
     vec3 waveN = safeNormalize(vec3(grad.x, 1.0, grad.y));
     return safeNormalize(mix(geoNormalWorld, waveN, smoothstep(0.15, 0.88, abs(geoNormalWorld.y))));
 }
@@ -53,7 +63,7 @@ float computeWaterCausticsFast(sampler2D weatherCausticTex, vec3 bedWorldPos, ve
 // Vivid Beer-Lambert wavelength absorption (crystal turquoise shallows -> deep sapphire)
 vec3 computeWaterTransmittance(float waterDepth) {
     float clarity = float(WATER_CLARITY);
-    vec3 sigma = vec3(0.42, 0.125, 0.062) / max(clarity, 0.35);
+    vec3 sigma = vec3(0.44, 0.165, 0.095) / max(clarity, 0.35);
     return exp(-sigma * max(waterDepth, 0.0));
 }
 

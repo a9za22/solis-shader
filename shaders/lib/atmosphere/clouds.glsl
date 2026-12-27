@@ -33,28 +33,20 @@ float cloudSCurve(float x) {
     return x * x * (3.0 - 2.0 * x);
 }
 
-// Isotropic 4x4 Bayer matrix (zero directional 85-degree comb stripes!)
-float cloudBayer4x4(ivec2 p) {
-    int idx = ((p.y & 3) << 2) | (p.x & 3);
-    const float m[16] = float[16](
-         0.0,  8.0,  2.0, 10.0,
-        12.0,  4.0, 14.0,  6.0,
-         3.0, 11.0,  1.0,  9.0,
-        15.0,  7.0, 13.0,  5.0
-    );
-    return (m[idx] + 0.5) * 0.0625;
-}
-
 // Ray-sphere intersection against atmospheric shell centered at (0, -R, 0)
 vec2 intersectSphereShell(float camAlt, vec3 rd, float shellAlt) {
     float r = CLOUD_PLANET_R + camAlt;
     float R = CLOUD_PLANET_R + shellAlt;
     float b = r * rd.y;
-    float c = r * r - R * R;
+    float c = (camAlt - shellAlt) * (r + R);
     float disc = b * b - c;
     if (disc < 0.0) return vec2(-1.0);
     float sq = sqrt(disc);
-    return vec2(-b - sq, -b + sq);
+    // Recover the near root from the product to avoid subtracting planet-scale values.
+    float q = -b - (b >= 0.0 ? sq : -sq);
+    if (abs(q) < 1e-6) return vec2(-b);
+    float other = c / q;
+    return vec2(min(q, other), max(q, other));
 }
 
 float intersectCloudShell(vec3 rd, float altitude) {
@@ -112,7 +104,7 @@ vec2 sampleCumulusDensity(
     vec2 wLUT = textureLod(weatherTex, (sp.xz + wind.xz) * 0.000076, 0.0).rg;
     float cov3D = textureLod(shapeTex3D, shearPos * vec3(5.8e-5, -1.0e-5, 5.8e-5) + vec3(0.42, 0.15, 0.68), 0.0).r;
     float macroField = mix(wLUT.x, cov3D, 0.42);
-    float coverageGate = mix(smoothstep(0.74, 0.38, macroField), smoothstep(0.60, 0.24, macroField), rain);
+    float coverageGate = mix((1.0 - smoothstep(0.38, 0.74, macroField)), (1.0 - smoothstep(0.24, 0.60, macroField)), rain);
     coverageGate = coverageGate * mix(0.92, 0.56, rain) + mix(0.06, 0.0, rain);
 
     // Early out on broad clear sky regions before sampling base 128^3 volume
@@ -174,24 +166,61 @@ vec3 evaluateCumulusLighting(
     float time,
     float rain,
     float dayWeight,
-    float sunsetWeight
+    float sunsetWeight,
+    float sunFacing
 ) {
     float lStep = 22.0;
     vec3 lPos = sp;
     float lightOD = 0.0;
 
-    for (int j = 0; j < 6; j++) {
-        if (j >= sunSteps) break;
-        vec3 samplePos = lPos + lightDir * (lStep * lightJitter);
-        float lAlt = fastCloudAlt(samplePos, origin);
-        float lH = (lAlt - altMin) * invThick;
-        if (lH > 0.002 && lH < 0.998) {
-            float ld = sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, samplePos, lH, time, rain, j < 2).y;
-            lightOD += ld * lStep;
-        }
+    {
+        vec3 p = lPos + lightDir * (lStep * lightJitter);
+        float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, true).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
+    {
+        vec3 p = lPos + lightDir * (lStep * lightJitter);
+        float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, true).y * lStep;
+        lPos += lightDir * lStep;
+        lStep *= 1.52;
+    }
+    {
+        vec3 p = lPos + lightDir * (lStep * lightJitter);
+        float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lPos += lightDir * lStep;
+        lStep *= 1.52;
+    }
+    #if CLOUD_QUALITY >= 1
+    {
+        vec3 p = lPos + lightDir * (lStep * lightJitter);
+        float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lPos += lightDir * lStep;
+        lStep *= 1.52;
+    }
+    #endif
+    #if CLOUD_QUALITY >= 2
+    {
+        vec3 p = lPos + lightDir * (lStep * lightJitter);
+        float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lPos += lightDir * lStep;
+        lStep *= 1.52;
+    }
+    #endif
+    #if CLOUD_QUALITY >= 3
+    {
+        vec3 p = lPos + lightDir * (lStep * lightJitter);
+        float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lPos += lightDir * lStep;
+        lStep *= 1.52;
+    }
+    #endif
 
     // Direct Scattering: crisp silver-lining forward peak + soft hyperbolic multi-scatter tail
     float hgSharp = phaseHG(cosTheta, 0.72);
@@ -215,6 +244,19 @@ vec3 evaluateCumulusLighting(
     vec3 sunTint = mix(vec3(1.06, 1.02, 0.96), vec3(1.92, 0.70, 0.22), sunsetWeight * 0.88);
     vec3 directColor = lightRad * sunTint * (direct * mix(2.75, 1.20, rain) * (1.0 + 0.95 * sunsetWeight));
 
+    #if SOLIS_RADIANCE > 0
+        // Thin sunward rims scatter more than dense cores. Reuse the light march.
+        float rim = pow4(saturate(cosTheta)) * (1.0 - density.y) / (1.0 + 2.6 * sunExt);
+        float strength = (SOLIS_RADIANCE == 2 ? 1.55 : 1.0) * (1.0 - rain) * dayWeight;
+        vec3 edge = mix(vec3(1.0, 0.94, 0.82), vec3(1.0, 0.46, 0.19), sunsetWeight);
+        float sculpt = smoothstep(0.12, 1.8, sunExt);
+        directColor *= 1.0 - sculpt * (1.0 - rain) * dayWeight * 0.45;
+        directColor = directColor / (1.0 + luminance(directColor) * 0.065);
+        // Illuminate optically thin boundaries and retain the darker bases.
+        directColor += lightRad * edge * (rim * strength * (0.155 + sunsetWeight * 0.76));
+        float silver = pow4(saturate(cosTheta)) * (1.0 - dayWeight) * (1.0 - rain);
+        directColor += lightRad * vec3(0.38,0.66,1.0) * (silver * rim);
+    #endif
     // Crevice-aware Ambient Sky Scattering (uses detailed density.y for sculpted cauliflower AO!)
     float ambAO = saturate((1.0 - density.y * 0.78) * (0.20 + 0.80 * sqrt(saturate(hNorm))));
     vec3 ambTop    = mix(skyHorizon, skyZenith, 0.30) * mix(0.36, 1.40, dayWeight);
@@ -223,17 +265,32 @@ vec3 evaluateCumulusLighting(
     vec3 groundBounce = vec3(0.15, 0.17, 0.13) * (dayWeight * (1.0 - hNorm) * 0.16);
 
     vec3 ambientColor = mix(ambShadow, ambTop, ambAO) + sunsetFill + groundBounce;
+    #if SOLIS_RADIANCE > 0
+        float dusk = sunsetWeight * (1.0 - rain) * (SOLIS_RADIANCE == 2 ? 1.25 : 0.95);
+        ambientColor *= 1.0 - (1.0 - rain) * dayWeight * (0.5 - 0.34 * ambAO);
+        ambientColor *= mix(vec3(1.0), vec3(0.65, 0.46, 0.76), dusk);
+        ambientColor += vec3(0.39, 0.070, 0.026) * (dusk * ambAO * saturate(0.4 + sunFacing));
+        ambientColor *= mix(vec3(1.0),vec3(0.78,0.81,0.95),(1.0-ambAO)*(1.0-rain));
+        ambientColor += vec3(0.059,0.018,0.018) * (dusk * ambAO * ambAO);
+    #endif
     return max(directColor + ambientColor, vec3(0.0));
 }
 
 // High-altitude crisp fibrous anisotropic cirrus (2-octave cross-advected + 3-step self-shadow)
 float sampleCirrusDensity(sampler2D weatherTex, vec2 xz, float time) {
     vec2 windA = vec2(time * 11.0, -time * 4.5);
-    vec2 uvA = (xz + windA) * 0.000048;
-    vec2 uvB = rot2D(0.42) * ((xz - windA * 0.35) * 0.000086);
-    float c0 = textureLod(weatherTex, uvA, 0.0).b;
-    float c1 = textureLod(weatherTex, uvB, 0.0).b;
-    float raw = c0 * 0.72 + c1 * 0.36;
+    // Warp both cirrus octaves by the crossing weather fields. Keeping the low
+    // frequencies in the same samples stops a band of fibres dominating a whole sky.
+    vec2 front = (xz + windA * 0.58) * 0.000028;
+    vec2 flow = textureLod(weatherTex, front, 0.0).rg - 0.5;
+    vec2 bend = flow * 0.41;
+    vec2 uvA = rot2D(-0.61) * ((xz + windA) * vec2(0.000036,0.000025) * 0.75) + bend;
+    vec2 uvB = rot2D(0.66) * ((xz - windA * 0.35) * 0.000057) - bend.yx * 0.82;
+    vec3 fibres = textureLod(weatherTex, uvA, 0.0).rgb;
+    vec3 veil = textureLod(weatherTex, uvB, 0.0).rgb;
+    float strands = fibres.b * 0.66 + veil.b * 0.38;
+    float mist = smoothstep(0.35,0.77,0.55*fibres.r + 0.45*veil.g);
+    float raw = mix(strands, 0.04 + 0.54*mist, 0.59) + flow.x * 0.19;
     return saturate((raw - 0.16) / 0.78);
 }
 
@@ -257,7 +314,7 @@ vec4 renderVolumetricClouds(
         return vec4(0.0, 0.0, 0.0, 1.0);
     #else
         vec3 rd = safeNormalize(rayDir);
-        if (maxDist < 320.0) {
+        if (maxDist < 1.0) {
             return vec4(0.0, 0.0, 0.0, 1.0);
         }
 
@@ -285,10 +342,11 @@ vec4 renderVolumetricClouds(
         } else {
             if (rd.y >= 0.0 || iTop.x < 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
             tNear = max(iTop.x, 0.0);
-            tFar  = max(iBot.x, tNear);
+            tFar  = iBot.x > tNear ? iBot.x : iTop.y;
         }
 
-        float rayLen = min(tFar - tNear, 14000.0);
+        float fullLength = min(tFar - tNear, 14000.0);
+        float rayLen = min(fullLength, maxDist - tNear);
         if (rayLen <= 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
 
         bool isDay = sunDir.y > -0.02;
@@ -296,6 +354,9 @@ vec4 renderVolumetricClouds(
         float sunsetWeight = exp(-pow2((sunDir.y - 0.04) * 7.5));
         vec3 lightDir   = isDay ? sunDir : moonDir;
         vec3 lightRad   = isDay ? getSunIrradiance(sunDir, rain) : (getMoonIrradiance(moonDir, rain) * 0.72);
+        // The shadow direction flips at -0.02. Fade only the direct component
+        // through that handoff. Keep the sky fill tied to the real solar azimuth.
+        lightRad *= smoothstep(0.0, 0.024, abs(sunDir.y + 0.02));
         vec3 skyZenith  = getSkyAmbient(vec3(0.0, 1.0, 0.0), sunDir, rain);
         vec3 skyHorizon = getSkyAmbient(vec3(0.0, 0.0, 0.0), sunDir, rain);
         float cosTheta  = dot(rd, lightDir);
@@ -326,22 +387,26 @@ vec4 renderVolumetricClouds(
 
         vec3 origin = vec3(cameraPos.x * 1.45, camAlt, cameraPos.z * 1.45);
         float dt = rayLen / float(steps);
-        // Exact 4-phase isotropic 4x4 Bayer temporal stratification (eliminates 85-deg IGN comb stripes!)
-        ivec2 ipx = ivec2(pixelPos);
-        float jPrimary = fract(cloudBayer4x4(ipx) + float(frame & 3) * 0.25 + float((frame >> 2) & 3) * 0.0625);
-        float jLight   = fract(cloudBayer4x4(ipx + ivec2(2, 1)) + float((frame + 1) & 3) * 0.25 + float((frame >> 2) & 3) * 0.0625);
+        // "frame" advances once per complete 2x2 phase cycle. Vary both ray
+        // offsets independently, without locking the light ray to a Bayer column.
+        vec2 p = floor(pixelPos);
+        vec2 temporal = float(frame & 1023) * vec2(0.618033989, 0.414213562);
+        vec2 j = fract(hash22(p) + temporal);
+        float jPrimary = j.x;
+        float jLight = j.y;
         float t = tNear + dt * jPrimary;
 
         // Sweet-spot absorption: monumental solid crests & moody bellies without binary dot stipple
         float densityMul = (altThick / float(steps)) * mix(0.24, 0.34, rain) * mix(1.24, 1.0, sqrt(saturate(abs(rd.y))));
 
+        densityMul *= rayLen / fullLength;
         vec3 accumLight = vec3(0.0);
         float transmittance = 1.0;
         float hitDistSum = 0.0;
         float hitWeightSum = 0.0;
 
         // Strictly uniform raymarch loop with fast lossless empty-sky pre-skip
-        for (int i = 0; i < 50; i++) {
+        for (int i = 0; i < 56; i++) {
             if (i >= steps || transmittance < 0.004) break;
 
             vec3 sp = origin + rd * t;
@@ -354,7 +419,7 @@ vec4 renderVolumetricClouds(
                     weatherTex, shapeTex3D, detailTex3D,
                     sp, origin, altMin, invThick, hNorm, dens,
                     lightDir, lightRad, skyZenith, skyHorizon,
-                    cosTheta, jLight, sunSteps, time, rain, dayWeight, sunsetWeight
+                    cosTheta, jLight, sunSteps, time, rain, dayWeight, sunsetWeight, dot(rd, sunDir)
                 );
                 float stepTrans = exp2(-dens.y * densityMul);
                 float dTrans = transmittance * (1.0 - stepTrans);
@@ -385,7 +450,7 @@ vec4 renderVolumetricClouds(
             if (rd.y > 0.025 && transmittance > 0.02) {
                 vec2 iCir = intersectSphereShell(camAlt, rd, CIRRUS_ALT);
                 float tCirrus = iCir.y;
-                if (tCirrus > 0.0) {
+                if (tCirrus > 0.0 && tCirrus < maxDist) {
                     vec3 cp = origin + rd * tCirrus;
                     float cDens = sampleCirrusDensity(weatherTex, cp.xz, time);
                     float cAlpha = saturate(cDens * 0.72) * (1.0 - rain * 0.88) * smoothstep(0.025, 0.16, rd.y);

@@ -9,6 +9,10 @@
 #include "/lib/lighting/water.glsl"
 
 // Ultra-Fast Pre-Transformed Volumetric Air Godrays (0 mat4*vec4 inside loop -> ~4x faster!)
+#if SOLIS_RADIANCE == 2 && COLORED_SHADOWS == 1
+    uniform sampler2D shadowcolor0;
+    uniform sampler2D shadowtex1;
+#endif
 vec3 computeVolumetricGodrays(
     sampler2D shadowTex0,
     vec3 feetPos,
@@ -51,20 +55,45 @@ vec3 computeVolumetricGodrays(
 
         float curY = startFeet.y;
         float stepY = stepFeet.y;
-        float accum = 0.0;
+        vec3 accum = vec3(0.0);
 
-        for (int i = 0; i < 12; i++) {
-            if (i >= steps) break;
+        for (int i = 0; i < steps; ++i) {
             vec3 sUV = distortShadowClip(sClip) * 0.5 + 0.5;
-            float vis = 1.0;
-            if (sUV.x > 0.002 && sUV.x < 0.998 && sUV.y > 0.002 && sUV.y < 0.998 && sUV.z < 0.999) {
-                vis = step(sUV.z - 0.0005, textureLod(shadowTex0, sUV.xy, 0.0).r);
-            }
+            bool outside = sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998 || sUV.z >= 0.999;
+            float refZ = sUV.z - 0.0005;
+            float front = textureLod(shadowTex0,sUV.xy,0.0).r;
+            vec3 vis = vec3(outside || refZ <= front ? 1.0 : 0.0);
+            #if SOLIS_RADIANCE == 2 && COLORED_SHADOWS == 1
+                if (!outside && front < refZ && textureLod(shadowtex1,sUV.xy,0.0).r >= refZ) {
+                    vec4 pane = textureLod(shadowcolor0,sUV.xy,0.0);
+                    vec3 transmission = mix(vec3(1.0), srgbToLinear(pane.rgb), sqrt(saturate(pane.a)));
+                    vis = transmission * (1.0 - saturate(pane.a) * 0.60);
+                }
+            #endif
             accum += vis * exp(-max(curY + 10.0, 0.0) * 0.018) * dt;
             sClip += sClipStep;
             curY += stepY;
         }
 
+        #if SOLIS_RADIANCE > 0
+            // A wider shoulder reveals shafts between branches. Keep the solar core bounded.
+            float lowSun = exp2(-pow2((sunDir.y - 0.115) * 5.0));
+            float sunlit = smoothstep(0.0, 0.09, sunDir.y) * (1.0 - rain);
+            float strength = (SOLIS_RADIANCE == 2 ? 1.55 : 1.0) * sunlit;
+            float shoulder = smoothstep(0.38, 0.92, cosTheta) * (1.0 - smoothstep(0.95, 1.0, cosTheta));
+            phase *= 1.0 + strength * (0.32 + 0.32 * lowSun) * shoulder;
+            phase /= 1.0 + sunlit * phase * 0.44;
+            lightCol *= mix(vec3(1.0), vec3(1.08, 0.94, 0.78), lowSun * strength);
+            // Integrated optical depth limits the long, unoccluded path. Keep the
+            // shadow contrast along short paths through trees, doors and openings.
+            float longPath = smoothstep(12.0, 115.0, maxDist);
+            float sunCone = smoothstep(0.50, 0.99, cosTheta);
+            float extinction = longPath * (0.31 + 0.37 * sunCone) * sunlit;
+            phase *= 1.0 - extinction;
+            // Preserve occlusion contrast but avoid a solid sun column over short stretches of water.
+            phase *= 1.0 - sunlit * lowSun * smoothstep(0.94,1.0,cosTheta) * 0.68;
+            phase *= 1.0 + (1.0 - longPath) * lowSun * sunlit * 0.18;
+        #endif
         return lightCol * (accum * density * phase * 1.35);
     #endif
 }
@@ -127,29 +156,38 @@ vec3 applyUnderwaterVolumetricFog(
         vec3 sClip     = (shadowProj * (shadowMV * vec4(startFeet, 1.0))).xyz;
         vec3 sClipStep = (shadowProj * vec4(mat3(shadowMV) * stepFeet, 0.0)).xyz;
         vec3 sampleWorld = startFeet + cameraPos;
-        vec3 stepTrans = exp(-sigmaExt * dt);
-        vec3 viewTrans = exp(-sigmaExt * (jitter * dt));
+        // The projection onto the caustic grid is affine along the ray.
+        // Advance the coordinates once per step instead of reprojecting in the inner loop.
+        vec2 sunSlope = (lightDir.xz / max(lightDir.y, 0.28)) * 0.35;
+        vec2 grid = sampleWorld.xz - sunSlope * sampleWorld.y;
+        vec2 gridStep = stepFeet.xz - sunSlope * stepFeet.y;
+        mat2 tilt = mat2(0.076,0.069,-0.069,0.076);
+        vec4 causticUV = vec4(grid*0.068,tilt*grid) + time * vec4(0.024,0.015,-0.019,0.022);
+        vec4 causticStep = vec4(gridStep * 0.068,tilt*gridStep);
+        float causticMask = smoothstep(0.04,0.32,lightDir.y);
 
         vec3 inScatter = vec3(0.0);
-        for (int i = 0; i < 14; i++) {
-            if (i >= steps) break;
+        for (int i = 0; i < steps; ++i) {
             vec3 sUV = distortShadowClip(sClip) * 0.5 + 0.5;
-            float vis = 1.0;
-            if (sUV.x > 0.002 && sUV.x < 0.998 && sUV.y > 0.002 && sUV.y < 0.998 && sUV.z < 0.999) {
-                vis = step(sUV.z - 0.0008, textureLod(shadowTex1, sUV.xy, 0.0).r);
-            }
-
-            if (vis > 0.01) {
-                float causticBeam = 0.45 + 1.85 * computeWaterCausticsFast(weatherCausticTex, sampleWorld, lightDir, time);
-                float depthBelow = max(63.0 - sampleWorld.y, 0.0);
-                vec3 sunAtPoint = exp(-sigmaExt * (depthBelow * 0.65));
-                inScatter += viewTrans * sunAtPoint * (vis * causticBeam * dt);
-            }
-
+            bool outside = sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998 || sUV.z >= 0.999;
+            float vis = (outside || sUV.z-0.0008 <= textureLod(shadowTex1, sUV.xy, 0.0).r) ? 1.0 : 0.0;
+            // Keep the full step count and both frequencies of the caustic LUT.
+            float causticBeam = 0.45;
+            #if WATER_CAUSTICS == 1
+                if (lightDir.y > 0.04) {
+                    vec4 uv = causticUV + causticStep * float(i);
+                    float c1 = textureLod(weatherCausticTex,uv.xy,0.0).a;
+                    float c2 = textureLod(weatherCausticTex,uv.zw,0.0).a;
+                    float web = pow(saturate(c1*0.60+c2*0.55+c1*c2*1.45),1.30);
+                    causticBeam += 1.85 * causticMask * web;
+                }
+            #endif
+            float depthBelow = max(63.0 - (sampleWorld.y+stepFeet.y*float(i)),0.0);
+            vec3 attenuation = exp(-sigmaExt * ((float(i)+jitter)*dt+depthBelow*0.65));
+            inScatter += attenuation * (causticBeam * vis);
             sClip += sClipStep;
-            sampleWorld += stepFeet;
-            viewTrans *= stepTrans;
         }
+        inScatter *= dt;
 
         result += inScatter * lightRad * shaftTint * (0.042 * float(GODRAY_STRENGTH) * phase);
     }
@@ -187,8 +225,9 @@ vec3 applyOverworldAerialFog(
 
     if (fogFactor <= 0.001) return sceneColor;
 
-    vec3 fogSkyDir = safeNormalize(vec3(rayDir.x, max(rayDir.y, 0.03), rayDir.z));
-    vec3 fogColor = evaluateOverworldSky(fogSkyDir, sunDir, moonDir, rain, time, false);
+    // At full fog the background must agree on both sides of the terrain
+    // silhouette. Clamping the horizon here produces a wall over distant water.
+    vec3 fogColor = evaluateOverworldSky(rayDir, sunDir, moonDir, rain, time, false);
 
     return mix(sceneColor, fogColor, fogFactor);
 }

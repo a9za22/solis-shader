@@ -66,7 +66,7 @@ void main() {
     }
 
     vec4 col1 = texture(colortex1, vTexCoord);
-    vec4 col4 = texture(colortex4, vTexCoord);
+    vec4 col4 = texelFetch(colortex4, ivec2(gl_FragCoord.xy), 0);
 
     vec3 albedo     = srgbToLinear(col1.rgb);
     float vanillaAO = saturate(col1.a);
@@ -145,7 +145,7 @@ void main() {
 
         float sssMask = (isFoliageMat(matId) || porosityOrSSS > 0.28) ? 1.0 : 0.0;
         vec3 shadowVis = vec3(1.0);
-        if (handFlag < 0.75) {
+        if (handFlag < 0.75 && flipFade > 0.0) {
             shadowVis = computeShadow(
                 shadowtex0, shadowtex1, shadowcolor0,
                 feetPos, geoN, shadDir,
@@ -159,7 +159,15 @@ void main() {
         }
 
         // Direct sunlit/moonlit Cook-Torrance PBR + Foliage/Snow SSS (soften close-up hand direct glare)
-        vec3 handAtten = (handFlag >= 0.75) ? vec3(0.68) : vec3(1.0);
+        #if SOLIS_RADIANCE > 0 && FOLIAGE_SSS == 1
+            if (isFoliageMat(matId) && handFlag < 0.75) {
+                float transmission = pow4(saturate(dot(-V, L))) * pow2(skyLight);
+                lit += sqrt(albedo) * vec3(1.0, 0.89, 0.34) * lightRad * shadowVis
+                    * (transmission * (SOLIS_RADIANCE == 2 ? 0.095 : 0.062));
+            }
+        #endif
+        // A hand is excluded from the shadow map. It still needs sky access.
+        vec3 handAtten = (handFlag >= 0.75) ? vec3(0.68 * smoothstep(0.01,0.80,skyLight)) : vec3(1.0);
         lit += evaluateDirectLighting(albedo, N, V, L, lightRad * handAtten, shadowVis, smoothness, labF0, porosityOrSSS, matId);
 
         // Luminous animated underwater floor caustics when diving underwater (40x faster LUT!)
@@ -179,8 +187,11 @@ void main() {
         lit += albedo * vec3(caveBase) * totalAO;
 
         // Multi-temperature Blocklight + Self-Emission + Handheld Dynamic Light
-        lit += evaluateBlockLight(blockLight, albedo, matId, emission);
-        lit += evaluateHandheldLight(feetPos, N, albedo, heldBlockLightValue, heldBlockLightValue2);
+        // Occlude local bounce at contacts, keep the emitter itself unoccluded.
+        float contact = mix(0.50,1.0,totalAO);
+        float localAO = mix(contact,1.0,saturate(emission));
+        lit += evaluateBlockLight(blockLight, albedo, matId, emission) * localAO;
+        lit += evaluateHandheldLight(feetPos, N, albedo, heldBlockLightValue, heldBlockLightValue2) * contact;
     #endif
 
     outColor   = vec4(max(lit, vec3(0.0)), 1.0);
