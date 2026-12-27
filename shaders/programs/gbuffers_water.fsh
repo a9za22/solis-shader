@@ -133,18 +133,28 @@ void main() {
         }
 
         // --- Branch 1B: Above water looking down/across water ---
-        vec2 refractOffset = Nview.xy * (0.034 * clamp(rawWaterDepth * 0.42, 0.0, 1.0) * float(WATER_WAVE_STRENGTH));
-        vec2 refractUV = clamp(screenUV + refractOffset, vec2(0.002), vec2(0.998));
-
+        // Bend towards the submerged surface. Translating every UV by
+        // the upward screen normal stretched the path cap down the wall.
+        // A bounded projection keeps the footprint tied to the water column.
+        float reach = rawWaterDepth / (max(-vViewPos.z, 0.1) + rawWaterDepth);
+        vec2 slope = Nview.xy + (vViewPos.xy / max(-vViewPos.z, 0.1)) * Nview.z;
+        vec2 lens = vec2(gbufferProjection[0].x,gbufferProjection[1].y);
+        vec2 refractOffset = -slope * lens * min(0.029, 0.068*reach)
+                           * float(WATER_WAVE_STRENGTH);
+        // Limit displacement per axis before the viewport boundary to avoid edge streaks.
+        vec2 border = min(screenUV, 1.0-screenUV);
+        vec2 refractUV = screenUV + refractOffset * (border / (border + abs(refractOffset)));
         float refrDepth = texture(depthtex1, refractUV).r;
-        if (refrDepth <= gl_FragCoord.z) {
-            refractUV = screenUV;
-            refrDepth = opaqueDepth;
-        }
-
         vec3 refrView = screenToView(vec3(refractUV, refrDepth), gbufferProjectionInverse);
-        float waterDepth = max(length(refrView) - length(vViewPos), 0.05);
-        vec3 bedWorldPos = viewToFeet(refrView, gbufferModelViewInverse) + cameraPosition;
+        vec3 bedFeet = viewToFeet(refrView, gbufferModelViewInverse);
+        // A nearer object or a point above the water plane is not a valid bed.
+        if (refrDepth <= gl_FragCoord.z || bedFeet.y > vFeetPos.y + 0.015) {
+            refractUV = screenUV;
+            refrView = opaqueView;
+            bedFeet = viewToFeet(opaqueView, gbufferModelViewInverse);
+        }
+        float waterDepth = max(length(refrView - vViewPos), 0.05);
+        vec3 bedWorldPos = bedFeet + cameraPosition;
 
         vec3 bgColor = texture(colortex7, refractUV).rgb;
 
@@ -152,7 +162,7 @@ void main() {
         #if !defined(DIMENSION_NETHER) && !defined(DIMENSION_END)
             float caustics = computeWaterCausticsFast(colortex11, bedWorldPos, sunDir, frameTimeCounter);
             vec3 sunRad = getSunIrradiance(sunDir, rainStrength);
-            float causticFade = exp(-waterDepth * 0.14) * pow2(vLmCoord.y);
+            float causticFade = smoothstep(0.03, 0.72, vFeetPos.y - bedFeet.y) * exp(-waterDepth * 0.14) * pow2(vLmCoord.y);
             bgColor += bgColor * sunRad * (caustics * causticFade * 0.65);
         #endif
 
@@ -231,7 +241,7 @@ void main() {
 
         float NdotV = max(dot(N, V), 0.02);
         float fresnel = fresnelSchlick(NdotV, vec3(0.0204)).r;
-        float shoreFade = smoothstep(0.0, 0.14, waterDepth);
+        float shoreFade = smoothstep(0.0, 0.34, rawWaterDepth);
         vec3 finalWater = mix(refracted, reflection, saturate(fresnel) * shoreFade);
 
         outColor = vec4(max(finalWater, vec3(0.0)), 1.0);

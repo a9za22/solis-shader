@@ -114,16 +114,25 @@ vec3 computeShadow(
     float shadowAll = 0.0;
     float shadowOpaque = 0.0;
 
+    if (hasTranslucentBlocker) {
     for (int i = 0; i < 16; i++) {
         if (i >= pcfSamples) break;
         vec2 offset = vogelDiskSample(i, pcfSamples, rotAngle + 1.1) * filterRadius;
         vec2 sUV = shadowUV.xy + offset;
         shadowAll += compareShadowDepth(shadowTex0, sUV, refDepth);
-        if (hasTranslucentBlocker) {
+        {
             shadowOpaque += compareShadowDepth(shadowTex1, sUV, refDepth);
         }
     }
 
+    } else {
+    for (int i = 0; i < 16; i++) {
+        if (i >= pcfSamples) break;
+        vec2 offset = vogelDiskSample(i, pcfSamples, rotAngle + 1.1) * filterRadius;
+        vec2 sUV = shadowUV.xy + offset;
+        shadowAll += compareShadowDepth(shadowTex0, sUV, refDepth);
+    }
+    }
     float invCount = 1.0 / float(pcfSamples);
     shadowAll *= invCount;
     vec3 result = vec3(shadowAll);

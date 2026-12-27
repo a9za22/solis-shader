@@ -19,9 +19,9 @@ uniform int frameCounter;
 
 in vec2 vTexCoord;
 
-/* RENDERTARGETS: 0,5 */
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outHistory;
+/* RENDERTARGETS: 5 */
+// Bloom reads the just-resolved RGBA16F history. Avoid a duplicate full-resolution HDR write.
+layout(location = 0) out vec4 outHistory;
 
 void main() {
     float entityHandFlag = texture(colortex4, vTexCoord).a;
@@ -36,6 +36,5 @@ void main() {
     );
 
     vec4 outVal = vec4(max(resolved, vec3(0.0)), 1.0);
-    outColor   = outVal;
     outHistory = outVal;
 }

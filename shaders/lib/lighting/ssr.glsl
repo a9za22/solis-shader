@@ -57,66 +57,79 @@ vec4 traceScreenSpaceReflection(
     float prevRayZ = startView.z;
 
     // Smooth non-linear t-schedule; refine BEFORE tight thickness check to eliminate zebra banding!
-    for (int i = 1; i <= MAX_STEPS; i++) {
-        prevT = currT;
-        float fi = (float(i) - 1.0 + 0.15 + jitter * 0.85) / float(MAX_STEPS);
-        currT = fi * (0.28 + 0.72 * fi);
-
-        vec3 scr = startScr + deltaScr * currT;
-        if (scr.x <= 0.002 || scr.x >= 0.998 || scr.y <= 0.002 || scr.y >= 0.998 || scr.z >= 0.9995 || scr.z <= 0.0) {
-            break;
+    // Fetch neighbouring depths together, then consume in original order.
+    // Only the first in-bounds crossing can contribute. The refinement is unchanged.
+    const int GROUP_SIZE = 4;
+    bool done = false;
+    for (int i = 1; i <= MAX_STEPS; i += GROUP_SIZE) {
+        float times[GROUP_SIZE], depths[GROUP_SIZE];
+        for (int lane = 0; lane < GROUP_SIZE; ++lane) {
+            float fi = (float(i+lane) - 1.0 + 0.15 + jitter * 0.85) / float(MAX_STEPS);
+            float t = fi * (0.28 + 0.72 * fi);
+            times[lane] = t;
+            depths[lane] = textureLod(depthTex, startScr.xy + deltaScr.xy * t, 0.0).r;
         }
-        float rayZ = fastViewZ(scr.z, proj);
-        if (length(scr.xy - startScr.xy) <= 0.0025) {
-            prevRayZ = rayZ;
-            continue;
-        }
-
-        float sceneDepth = textureLod(depthTex, scr.xy, 0.0).r;
-        if (sceneDepth >= 0.9999 || (skipHandDepth && sceneDepth < 0.565)) {
-            prevDiff = -1.0;
-            prevRayZ = rayZ;
-            continue;
-        }
-
-        float sceneZ = fastViewZ(sceneDepth, proj);
-        float diff   = sceneZ - rayZ; // View Z is negative; sceneZ > rayZ means ray went behind surface
-
-        float stepDepthDelta = abs(rayZ - prevRayZ);
-        float coarseMaxDiff = max(0.85, stepDepthDelta * 2.4 + abs(rayZ) * 0.14);
-        if (prevDiff < 0.0 && diff > 0.0 && diff < coarseMaxDiff) {
-            // 5-step binary refinement in screen space (0 matrix multiplies!)
-            float lo = prevT;
-            float hi = currT;
-            vec2 bestUV = scr.xy;
-            float bestRayZ = rayZ;
-            float refinedDepth = sceneDepth;
-            for (int b = 0; b < 5; b++) {
-                float mid = 0.5 * (lo + hi);
-                vec3 mScr = startScr + deltaScr * mid;
-                float mDepth = textureLod(depthTex, mScr.xy, 0.0).r;
-                float mRayZ = fastViewZ(mScr.z, proj);
-                if (mDepth < 0.9999 && (!skipHandDepth || mDepth >= 0.565) &&
-                    (fastViewZ(mDepth, proj) - mRayZ) >= 0.0) {
-                    hi = mid;
-                    bestUV = mScr.xy;
-                    bestRayZ = mRayZ;
-                    refinedDepth = mDepth;
-                } else {
-                    lo = mid;
-                }
-            }
-            float refinedDiff = fastViewZ(refinedDepth, proj) - bestRayZ;
-            float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
-            if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&
-                refinedDiff >= -0.05 && refinedDiff <= fineThickness) {
-                hit = true;
-                hitUV = bestUV;
+        for (int lane = 0; lane < GROUP_SIZE; ++lane) {
+            prevT = currT;
+            currT = times[lane];
+            vec3 scr = startScr + deltaScr * currT;
+            if (scr.x <= 0.002 || scr.x >= 0.998 || scr.y <= 0.002 || scr.y >= 0.998 || scr.z >= 0.9995 || scr.z <= 0.0) {
+                done = true;
                 break;
             }
+            float rayZ = fastViewZ(scr.z, proj);
+            if (length(scr.xy - startScr.xy) <= 0.0025) {
+                prevRayZ = rayZ;
+                continue;
+            }
+
+            float sceneDepth = depths[lane];
+            if (sceneDepth >= 0.9999 || (skipHandDepth && sceneDepth < 0.565)) {
+                prevDiff = -1.0;
+                prevRayZ = rayZ;
+                continue;
+            }
+
+            float sceneZ = fastViewZ(sceneDepth, proj);
+            float diff   = sceneZ - rayZ; // View Z is negative; sceneZ > rayZ means ray went behind surface
+
+            float stepDepthDelta = abs(rayZ - prevRayZ);
+            float coarseMaxDiff = max(0.85, stepDepthDelta * 2.4 + abs(rayZ) * 0.14);
+            if (prevDiff < 0.0 && diff > 0.0 && diff < coarseMaxDiff) {
+                // 5-step binary refinement in screen space (0 matrix multiplies!)
+                float lo = prevT;
+                float hi = currT;
+                vec2 bestUV = scr.xy;
+                float bestRayZ = rayZ;
+                float refinedDepth = sceneDepth;
+                for (int b = 0; b < 5; b++) {
+                    float mid = 0.5 * (lo + hi);
+                    vec3 mScr = startScr + deltaScr * mid;
+                    float mDepth = textureLod(depthTex, mScr.xy, 0.0).r;
+                    float mRayZ = fastViewZ(mScr.z, proj);
+                    if (mDepth < 0.9999 && (!skipHandDepth || mDepth >= 0.565) &&
+                        (fastViewZ(mDepth, proj) - mRayZ) >= 0.0) {
+                        hi = mid;
+                        bestUV = mScr.xy;
+                        bestRayZ = mRayZ;
+                        refinedDepth = mDepth;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                float refinedDiff = fastViewZ(refinedDepth, proj) - bestRayZ;
+                float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
+                if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&
+                    refinedDiff >= -0.05 && refinedDiff <= fineThickness) {
+                    hit = true;
+                    hitUV = bestUV;
+                    break;
+                }
+            }
+            prevDiff = diff;
+            prevRayZ = rayZ;
         }
-        prevDiff = diff;
-        prevRayZ = rayZ;
+        if (done || hit) break;
     }
 
     if (!hit) return vec4(0.0);

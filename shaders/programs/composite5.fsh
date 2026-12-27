@@ -2,7 +2,7 @@
 #include "/lib/common/math.glsl"
 #include "/lib/post/bloom.glsl"
 
-uniform sampler2D colortex0;
+uniform sampler2D colortex5;
 uniform sampler2D colortex8;
 uniform float viewWidth;
 uniform float viewHeight;
@@ -15,7 +15,7 @@ layout(location = 0) out vec4 outColor;
 uniform ivec2 eyeBrightnessSmooth;
 
 void main() {
-    vec3 scene = textureLod(colortex0, vTexCoord, 0.0).rgb;
+    vec3 scene = textureLod(colortex5, vTexCoord, 0.0).rgb;
 
     #if BLOOM_ENABLED == 1
         vec2 texel = 1.0 / vec2(viewWidth, viewHeight);

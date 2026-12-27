@@ -1,7 +1,7 @@
 #include "/lib/settings.glsl"
 #include "/lib/post/bloom.glsl"
 
-uniform sampler2D colortex0;
+uniform sampler2D colortex5;
 uniform float viewWidth;
 uniform float viewHeight;
 
@@ -15,7 +15,7 @@ void main() {
         outBloom = vec4(0.0);
     #else
         vec2 texel = 1.0 / vec2(viewWidth, viewHeight);
-        vec3 pre = extractBloomPrefilter(colortex0, vTexCoord, texel);
+        vec3 pre = extractBloomPrefilter(colortex5, vTexCoord, texel);
         outBloom = vec4(pre, 1.0);
     #endif
 }

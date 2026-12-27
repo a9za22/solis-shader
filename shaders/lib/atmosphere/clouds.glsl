@@ -108,7 +108,7 @@ vec2 sampleCumulusDensity(
     coverageGate = coverageGate * mix(0.92, 0.56, rain) + mix(0.06, 0.0, rain);
 
     // Early out on broad clear sky regions before sampling base 128^3 volume
-    if (coverageGate > 0.92) return vec2(0.0);
+    if (withDetail && coverageGate > 0.92) return vec2(0.0);
 
     // 2. Base 128^3 Perlin-Worley cumulus dome shape
     vec4 baseTex = textureLod(shapeTex3D, shearPos * CLOUD_BASE_SCALE, 0.0);
@@ -128,6 +128,7 @@ vec2 sampleCumulusDensity(
     baseDensity *= (cloudSCurve(saturate(hNorm * 1.75 - 0.68)) * 1.05 + 0.95) * cloudCurveTop(saturate(hNorm * 2.4));
     baseDensity = min(baseDensity, 0.86);
 
+    if (!withDetail) return vec2((baseDensity <= 1e-4 || coverageGate > 0.92) ? 0.0 : baseDensity);
     if (baseDensity <= 1e-4) return vec2(0.0);
 
     float detailedDensity = baseDensity;

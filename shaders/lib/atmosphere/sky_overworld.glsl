@@ -5,6 +5,8 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/noise.glsl"
 
+uniform int moonPhase; // Iris, 0 = full, 4 = new.
+
 // Henyey-Greenstein scattering phase function
 float phaseHG(float cosTheta, float g) {
     float g2 = g * g;
@@ -264,19 +266,42 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
         #endif
         sky += evaluateStars(rd, starMask, time);
 
+        // Small angular cores with separate atmospheric aureoles. Chord
+        // distances stay accurate even near the centre. Keep irradiance
+        // independent of the disc profile for terrain, clouds and water.
         if (sunH > -0.06) {
-            float sunDisc = smoothstep(0.99935, 0.99972, cosSun);
-            float sunHalo = pow(saturate(cosSun), SOLIS_RADIANCE > 0 ? 290.0 : 160.0) * 0.42;
-            vec3 sunRadiant = getSunIrradiance(sunDir, rain) * 2.8;
-            sky += sunRadiant * (sunDisc * 4.5 + sunHalo * 0.35) * (1.0 - rain * 0.92);
+            vec3 ds = rd - sunDir;
+            float d2 = dot(ds, ds);
+            float limb = 1.0 - smoothstep(0.000082, 0.000139, d2);
+            float mu = sqrt(saturate(1.0 - d2 * 8800.0));
+            float aureole = 0.095 * exp2(-d2 * 110.0) + 0.54 / (1.0 + 3300.0*d2);
+            vec3 flux = getSunIrradiance(sunDir, rain);
+            sky += flux * (limb * (3.8 + 2.4*mu) + aureole) * (1.0 - rain * 0.92);
         }
 
         if (moonDir.y > -0.06 && nightWeight > 0.02) {
-            float moonDisc = smoothstep(0.99945, 0.99978, cosMoon);
-            moonDisc *= smoothstep(-0.06,-0.022,moonDir.y);
-            if (moonDisc > 0.0) {
-                float craters = 0.75 + 0.25 * fbm3D(rd * 95.0, 3);
-                sky += vec3(0.92, 0.96, 1.05) * (moonDisc * craters * 2.4 * nightWeight * (1.0 - rain * 0.92));
+            vec3 dm = rd - moonDir;
+            float radius = 0.0135;
+            float r2 = dot(dm,dm) / (radius*radius);
+            if (r2 < 1.18) {
+                // Tangent follows the orbit, so the maria stay fixed on the
+                // visible hemisphere at culmination and across phase changes.
+                float rot = radians(sunPathRotation);
+                vec3 axis = vec3(0.0, sin(rot), cos(rot));
+                vec3 east = cross(axis,moonDir);
+                if (dot(east,east) < 0.001) east = cross(vec3(1,0,0),moonDir);
+                east = safeNormalize(east);
+                vec2 uv = vec2(dot(dm,east),dot(dm,cross(moonDir,east))) / radius;
+                float z = sqrt(max(0.0,1.0-r2));
+                float phase = float(moonPhase & 7) * (PI * 0.25);
+                float diffuse = z*cos(phase) - uv.x*sin(phase);
+                float lit = smoothstep(-0.06,0.08,diffuse);
+                float mask = 1.0 - smoothstep(0.84,1.16,r2);
+                float terrain = fbm3D(vec3(uv*2.7,7.85),3);
+                float albedo = mix(0.48,1.0,smoothstep(0.27,0.59,terrain));
+                vec3 lunar = vec3(0.86,0.925,1.0) * (albedo * (0.035 + lit*(0.86 + 0.84*z)));
+                float visibility = nightWeight * smoothstep(-0.023,0.026,moonDir.y) * (1.0-rain*0.96);
+                sky = mix(sky, lunar + 0.24 * sky, mask * visibility);
             }
         }
     }

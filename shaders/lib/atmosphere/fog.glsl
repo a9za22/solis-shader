@@ -170,7 +170,8 @@ vec3 applyUnderwaterVolumetricFog(
         for (int i = 0; i < steps; ++i) {
             vec3 sUV = distortShadowClip(sClip) * 0.5 + 0.5;
             bool outside = sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998 || sUV.z >= 0.999;
-            float vis = (outside || sUV.z-0.0008 <= textureLod(shadowTex1, sUV.xy, 0.0).r) ? 1.0 : 0.0;
+            float blocker = textureLod(shadowTex1,sUV.xy,0.0).r;
+            float vis = (outside || sUV.z-0.0008 <= blocker) ? 1.0 : 0.0;
             // Keep the full step count and both frequencies of the caustic LUT.
             float causticBeam = 0.45;
             #if WATER_CAUSTICS == 1
