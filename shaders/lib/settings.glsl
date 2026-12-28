@@ -7,6 +7,8 @@
 // =============================================================================
 
 #define SOLIS_RADIANCE 1 // [0 1 2]
+#define NIGHT_SKY 0 // [0 1 2]
+#define METEORS 1 // [0 1 2]
 #define CLOUD_BATCH 1 // [0 1]
 #define OVERLAY_GUARD 1 // [0 1]
 

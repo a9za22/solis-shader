@@ -8,6 +8,7 @@
 #ifdef AMBER_GALACTIC_SKY
     // The composite pass binds its own 3D cloud volume in this slot.
     uniform sampler2D colortex9;
+    #include "/lib/atmosphere/night.glsl"
 #endif
 uniform int moonPhase; // Iris, 0 = full, 4 = new.
 
@@ -126,7 +127,14 @@ vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
     if (nightWeight <= 0.01 || rayDir.y <= 0.0) return vec3(0.0);
 
     vec3 dir = safeNormalize(rayDir);
-    dir.xz = rot2D(time * 0.0015) * dir.xz;
+    #ifdef AMBER_GALACTIC_SKY
+        uint nightSeed = skyMix(uint(worldDay)+1u);
+        // Slow sidereal turn tied to the world clock, independent of reloads.
+        float angle = (skyUnit(nightSeed)-.41)*TAU + (float(worldTime)-18000.)*.000045;
+        dir.xz = rot2D(angle) * dir.xz;
+    #else
+        dir.xz = rot2D(time * 0.0015) * dir.xz;
+    #endif
 
     #if SOLIS_RADIANCE > 0
         vec3 starGrid = dir * 168.0;
@@ -163,49 +171,19 @@ vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
     #endif
     vec3 starTint = mix(vec3(0.72, 0.86, 1.0), vec3(1.0, 0.86, 0.68), rnd.y);
 
-    float band = exp(-pow2(dot(dir, safeNormalize(vec3(0.35, 0.45, -0.82))) * 4.5));
-    float mwNoise;
-    float stardust = 0.46;
-    float obscured = 0.0;
+    vec3 milkyWay = vec3(0.);
     #ifdef AMBER_GALACTIC_SKY
-        // Smooth spherical coordinates keep the band continuous over the seam.
-        // The high and low bytes together preserve the original fine luminance.
         if (all(equal(textureSize(colortex9,0),ivec2(4096,1024)))) {
-            vec3 pole = normalize(vec3(0.35,0.45,-0.82));
-            vec3 side = normalize(cross(pole,vec3(0,1,0)));
-            vec3 apex = cross(side,pole);
-            float latitude = asin(clamp(dot(dir,pole),-1.0,1.0));
-            vec2 lon = vec2(dot(dir,side), dot(dir,apex));
-            float longitude = dot(lon,lon)>1e-8 ? atan(lon.y,lon.x) : 0.0;
-            vec2 uv = vec2(longitude/TAU,clamp(latitude/1.6,-0.4995,0.4995))+0.5;
-            vec4 radiance = textureLod(colortex9,uv,0.0);
-            mwNoise = dot(radiance.rg,vec2(256.0,1.0)/257.0);
-            stardust = radiance.b;
-            obscured = radiance.a;
+            if (isAuroraNight(nightSeed)) milkyWay = polarCurtain(rayDir,nightSeed,time);
+            else milkyWay = galacticBand(dir,nightSeed,star);
+            milkyWay += shootingStar(rayDir,nightSeed,time);
         } else
     #endif
     {
-        mwNoise = fbm3D(dir * 5.5 + vec3(1.2, 3.4, 2.1), 4);
+        float band = exp(-pow2(dot(dir, normalize(vec3(.35,.45,-.82))) * 4.5));
+        float cloud = fbm3D(dir*5.5 + vec3(1.2,3.4,2.1),4);
+        milkyWay = vec3(.028,.044,.095)*band*smoothstep(.32,.72,cloud);
     }
-    vec3 milkyWay = vec3(0.028, 0.044, 0.095) * band * smoothstep(0.32, 0.72, mwNoise);
-
-    #if SOLIS_RADIANCE > 0
-        // Use the existing four-octave field for a soft dust lane along the band.
-        // A narrow core and a broad scattering layer share the same four
-        // octaves. Both are fixed in star space as the sky turns.
-        float cloudlet = smoothstep(0.36,0.69,mwNoise);
-        float dust = 1.0 - pow4(band) * (1.0 - cloudlet) * 0.55;
-        vec3 nebulosity = mix(vec3(0.012,0.027,0.072),vec3(0.081,0.047,0.092),cloudlet);
-        float lane = pow4(band);
-        float pearl = smoothstep(0.47,0.75,mwNoise);
-        vec3 coreLight = mix(vec3(0.010,0.055,0.097),vec3(0.19,0.12,0.072),pearl);
-        milkyWay = (milkyWay + nebulosity * (band * band * (0.35 + cloudlet))
-                   + coreLight * (lane * (0.12 + pearl))) * dust;
-        float dustLight = max(0.0,stardust-0.27);
-        milkyWay = milkyWay * (0.38 + 1.36*stardust) * (1.0-0.72*obscured)
-                 + vec3(0.11,0.15,0.24) * (dustLight*dustLight*lane*1.9);
-        star *= 1.0 + 1.3*band;
-    #endif
     float horizonFade = smoothstep(0.0, 0.22, rayDir.y);
     return (starTint * star * 1.65 + milkyWay) * nightWeight * horizonFade;
 }
@@ -310,7 +288,12 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
     sky = mix(sky, stormSky, rain * 0.82);
 
     if (includeCelestial) {
-        float starMask = nightWeight * (1.0 - rain * 0.95);
+        float starMask = nightWeight * (1.0 - rain);
+        #ifdef AMBER_GALACTIC_SKY
+            // Leave the world-day rollover inside a fully darkened star mask.
+            starMask *= smoothstep(11900.,13200.,float(worldTime))
+                      * (1.0-smoothstep(22800.,23800.,float(worldTime)));
+        #endif
         #if SOLIS_RADIANCE > 0
             starMask *= 1.0 - 0.98*smoothstep(0.90,0.9997,cosMoon);
         #endif

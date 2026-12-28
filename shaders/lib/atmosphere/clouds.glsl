@@ -93,6 +93,7 @@ vec2 sampleCumulusDensity(
     float hNorm,
     float time,
     float rain,
+    float nightOpening,
     bool withDetail
 ) {
     if (hNorm <= 0.002 || hNorm >= 0.998) return vec2(0.0);
@@ -103,7 +104,7 @@ vec2 sampleCumulusDensity(
     // 1. Macro Weather + 3D low-frequency coverage variation (monumental sweeping banks + open azure sky)
     vec2 wLUT = textureLod(weatherTex, (sp.xz + wind.xz) * 0.000076, 0.0).rg;
     float cov3D = textureLod(shapeTex3D, shearPos * vec3(5.8e-5, -1.0e-5, 5.8e-5) + vec3(0.42, 0.15, 0.68), 0.0).r;
-    float macroField = mix(wLUT.x, cov3D, 0.42);
+    float macroField = mix(wLUT.x, cov3D, 0.42) - nightOpening;
     float coverageGate = mix((1.0 - smoothstep(0.38, 0.74, macroField)), (1.0 - smoothstep(0.24, 0.60, macroField)), rain);
     coverageGate = coverageGate * mix(0.92, 0.56, rain) + mix(0.06, 0.0, rain);
 
@@ -166,6 +167,7 @@ vec3 evaluateCumulusLighting(
     int sunSteps,
     float time,
     float rain,
+    float nightOpening,
     float dayWeight,
     float sunsetWeight,
     float sunFacing
@@ -177,21 +179,21 @@ vec3 evaluateCumulusLighting(
     {
         vec3 p = lPos + lightDir * (lStep * lightJitter);
         float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
-        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, true).y * lStep;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, nightOpening, true).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
     {
         vec3 p = lPos + lightDir * (lStep * lightJitter);
         float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
-        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, true).y * lStep;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, nightOpening, true).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
     {
         vec3 p = lPos + lightDir * (lStep * lightJitter);
         float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
-        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, nightOpening, false).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
@@ -199,7 +201,7 @@ vec3 evaluateCumulusLighting(
     {
         vec3 p = lPos + lightDir * (lStep * lightJitter);
         float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
-        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, nightOpening, false).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
@@ -208,7 +210,7 @@ vec3 evaluateCumulusLighting(
     {
         vec3 p = lPos + lightDir * (lStep * lightJitter);
         float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
-        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, nightOpening, false).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
@@ -217,7 +219,7 @@ vec3 evaluateCumulusLighting(
     {
         vec3 p = lPos + lightDir * (lStep * lightJitter);
         float lh = (fastCloudAlt(p,origin) - altMin) * invThick;
-        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, false).y * lStep;
+        lightOD += sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, p, lh, time, rain, nightOpening, false).y * lStep;
         lPos += lightDir * lStep;
         lStep *= 1.52;
     }
@@ -353,6 +355,10 @@ vec4 renderVolumetricClouds(
         float rayLen = min(fullLength, maxDist - tNear);
         if (rayLen <= 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
 
+        // Open gaps between banks on clear nights. Keep the same sample
+        // count and the same density field for view and self-shadow rays.
+        float nightOpening = 0.074 * (1.0-smoothstep(-0.42,-0.12,sunDir.y))
+                                  * (1.0-smoothstep(0.0,0.70,rain));
         bool isDay = sunDir.y > -0.02;
         float dayWeight    = smoothstep(-0.08, 0.22, sunDir.y);
         float sunsetWeight = exp(-pow2((sunDir.y - 0.04) * 7.5));
@@ -417,13 +423,13 @@ vec4 renderVolumetricClouds(
             float alt = fastCloudAlt(sp, origin);
             float hNorm = (alt - altMin) * invThick;
 
-            vec2 dens = sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, sp, hNorm, time, rain, withDetail);
+            vec2 dens = sampleCumulusDensity(weatherTex, shapeTex3D, detailTex3D, sp, hNorm, time, rain, nightOpening, withDetail);
             if (dens.y > 1e-4) {
                 vec3 stepCol = evaluateCumulusLighting(
                     weatherTex, shapeTex3D, detailTex3D,
                     sp, origin, altMin, invThick, hNorm, dens,
                     lightDir, lightRad, skyZenith, skyHorizon,
-                    cosTheta, jLight, sunSteps, time, rain, dayWeight, sunsetWeight, dot(rd, sunDir)
+                    cosTheta, jLight, sunSteps, time, rain, nightOpening, dayWeight, sunsetWeight, dot(rd, sunDir)
                 );
                 float stepTrans = exp2(-dens.y * densityMul);
                 float dTrans = transmittance * (1.0 - stepTrans);

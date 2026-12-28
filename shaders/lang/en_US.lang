@@ -291,3 +291,14 @@ option.BLOCK_RELIEF.comment=Adds fine bevels to nearby vanilla surfaces. Require
 value.BLOCK_RELIEF.0=Off
 value.BLOCK_RELIEF.1=Subtle
 value.BLOCK_RELIEF.2=Defined
+
+option.NIGHT_SKY=Night Sky
+option.NIGHT_SKY.comment=Pick a theme per world day or keep one theme. Orientation and colours vary nightly.
+value.NIGHT_SKY.0=Random each night
+value.NIGHT_SKY.1=Milky Way
+value.NIGHT_SKY.2=Aurora
+option.METEORS=Meteors
+option.METEORS.comment=Short shooting stars on both night themes.
+value.METEORS.0=Off
+value.METEORS.1=Occasional
+value.METEORS.2=Frequent

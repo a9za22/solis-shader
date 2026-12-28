@@ -291,3 +291,14 @@ option.BLOCK_RELIEF.comment=根据原版贴图的亮暗给近处普通方块增�
 value.BLOCK_RELIEF.0=关闭
 value.BLOCK_RELIEF.1=轻微
 value.BLOCK_RELIEF.2=明显
+
+option.NIGHT_SKY=夜空主题
+option.NIGHT_SKY.comment=按游戏天数选取夜空。同一晚重载时保持主题，每晚的方向和色调会变化。
+value.NIGHT_SKY.0=每夜随机
+value.NIGHT_SKY.1=银河
+value.NIGHT_SKY.2=极光
+option.METEORS=流星
+option.METEORS.comment=两种夜空中偶尔出现的短暂流星。
+value.METEORS.0=关闭
+value.METEORS.1=偶尔
+value.METEORS.2=频繁
