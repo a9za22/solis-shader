@@ -20,5 +20,9 @@ const int colortex8Format = RGBA16F;  // Physical Bloom Pyramid Scratch
 
 const bool colortex5Clear = false;
 const bool colortex6Clear = false;
+// The snapshot is fully written in deferred2. Cloud batching consumes
+// only its own active texels before bloom overwrites the entire scratch.
+const bool colortex7Clear = false;
+const bool colortex8Clear = false;
 
 #endif

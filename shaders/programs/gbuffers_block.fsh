@@ -33,7 +33,7 @@ void main() {
 
     vec4 nSample = textureGrad(normals, vTexCoord, dx, dy);
     vec4 sSample = textureGrad(specular, vTexCoord, dx, dy);
-    PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(textureSize(gtexture, 0)), 12.0, dx, dy, vec4(0.0,0.0,1.0,1.0));
+    PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(textureSize(gtexture, 0)), 12.0, dx, dy, vec4(0.0,0.0,1.0,1.0), vec4(0.0));
 
     vec3 geoN = safeNormalize(vTBNWorld[2]);
     vec3 pertN = safeNormalize(vTBNWorld * mat.tangentNormal);

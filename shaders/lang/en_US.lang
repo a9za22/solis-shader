@@ -285,3 +285,9 @@ value.OVERLAY_GUARD.0=Off
 value.OVERLAY_GUARD.1=On
 value.CLOUD_BATCH.0=Off
 value.CLOUD_BATCH.1=On
+
+option.BLOCK_RELIEF=Block Relief
+option.BLOCK_RELIEF.comment=Adds fine bevels to nearby vanilla surfaces. Requires Auto PBR and nonzero micro-normal strength.
+value.BLOCK_RELIEF.0=Off
+value.BLOCK_RELIEF.1=Subtle
+value.BLOCK_RELIEF.2=Defined

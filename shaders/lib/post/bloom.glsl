@@ -38,14 +38,17 @@ vec3 extractBloomPrefilter(sampler2D sceneTex, vec2 uv, vec2 texel) {
     return sum / max(wSum, 1e-5);
 }
 
-// Hardware-bilinear 4-tap Dual-Kawase blur (2.25x fewer fetches than 9-tap, identical smooth kernel!)
-vec3 kawaseBlur4(sampler2D tex, vec2 uv, vec2 texel, float radius) {
-    vec2 d = texel * (radius + 0.5);
-    vec3 c = textureLod(tex, clamp(uv + vec2(-d.x, -d.y), vec2(0.001), vec2(0.999)), 0.0).rgb;
-    c     += textureLod(tex, clamp(uv + vec2( d.x, -d.y), vec2(0.001), vec2(0.999)), 0.0).rgb;
-    c     += textureLod(tex, clamp(uv + vec2(-d.x,  d.y), vec2(0.001), vec2(0.999)), 0.0).rgb;
-    c     += textureLod(tex, clamp(uv + vec2( d.x,  d.y), vec2(0.001), vec2(0.999)), 0.0).rgb;
-    return max(c * 0.25, vec3(0.0));
+// Separable Gaussian, sigma 5.1 px. Combine adjacent weights in a
+// single linear sample. Each axis covers all 25 texels with no gaps.
+vec3 softHalo(sampler2D tex, vec2 uv, vec2 axis) {
+    vec3 sum = textureLod(tex, uv, 0.0).rgb * 0.079342056;
+    sum += (textureLod(tex, uv + axis * 1.4855865, 0.0).rgb + textureLod(tex, uv - axis * 1.4855865, 0.0).rgb) * 0.151301230;
+    sum += (textureLod(tex, uv + axis * 3.4664098, 0.0).rgb + textureLod(tex, uv - axis * 3.4664098, 0.0).rgb) * 0.125071433;
+    sum += (textureLod(tex, uv + axis * 5.4473318, 0.0).rgb + textureLod(tex, uv - axis * 5.4473318, 0.0).rgb) * 0.088781779;
+    sum += (textureLod(tex, uv + axis * 7.4284077, 0.0).rgb + textureLod(tex, uv - axis * 7.4284077, 0.0).rgb) * 0.054117210;
+    sum += (textureLod(tex, uv + axis * 9.4096907, 0.0).rgb + textureLod(tex, uv - axis * 9.4096907, 0.0).rgb) * 0.028326098;
+    sum += (textureLod(tex, uv + axis * 11.3912317, 0.0).rgb + textureLod(tex, uv - axis * 11.3912317, 0.0).rgb) * 0.012731223;
+    return sum;
 }
 
 #endif

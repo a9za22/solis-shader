@@ -24,15 +24,30 @@ bool hasExternalLabPBR(vec4 normalSample, vec4 specSample) {
 }
 
 // Synthesize subtle Sobel micro-normal from vanilla albedo texture luminance
-vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength, vec2 dx, vec2 dy, vec4 bounds) {
+vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength, vec2 dx, vec2 dy, vec4 bounds, vec4 center, float bevel, inout float ao) {
     if (strength <= 0.001) return vec3(0.0, 0.0, 1.0);
     vec2 texel = 1.0 / max(atlasSize, vec2(256.0));
-    float lL = luminance(textureGrad(texSampler, clamp(uv + vec2(-texel.x, 0.0), bounds.xy, bounds.zw), dx, dy).rgb);
-    float lR = luminance(textureGrad(texSampler, clamp(uv + vec2( texel.x, 0.0), bounds.xy, bounds.zw), dx, dy).rgb);
-    float lD = luminance(textureGrad(texSampler, clamp(uv + vec2(0.0, -texel.y), bounds.xy, bounds.zw), dx, dy).rgb);
-    float lU = luminance(textureGrad(texSampler, clamp(uv + vec2(0.0,  texel.y), bounds.xy, bounds.zw), dx, dy).rgb);
+    vec4 tL = textureGrad(texSampler, clamp(uv + vec2(-texel.x, 0.0), bounds.xy, bounds.zw), dx, dy);
+    vec4 tR = textureGrad(texSampler, clamp(uv + vec2( texel.x, 0.0), bounds.xy, bounds.zw), dx, dy);
+    vec4 tD = textureGrad(texSampler, clamp(uv + vec2(0.0, -texel.y), bounds.xy, bounds.zw), dx, dy);
+    vec4 tU = textureGrad(texSampler, clamp(uv + vec2(0.0,  texel.y), bounds.xy, bounds.zw), dx, dy);
 
+    float lL = luminance(tL.rgb), lR = luminance(tR.rgb);
+    float lD = luminance(tD.rgb), lU = luminance(tU.rgb);
     vec2 grad = vec2(lL - lR, lD - lU) * (strength * 2.2);
+    #if BLOCK_RELIEF > 0
+        // Shape only a narrow strip *inside* each texel. Untinted differences
+        // keep biome colours from adding slopes. Reuse the four normal taps.
+        if (bevel > 0.0 && min(min(tL.a,tR.a),min(tD.a,tU.a)) >= 0.999) {
+            vec2 p = fract(uv * atlasSize) - 0.5;
+            vec2 edge = smoothstep(vec2(0.13), vec2(0.49), abs(p));
+            vec2 neighbour = mix(vec2(lL, lD), vec2(lR, lU), step(vec2(0.0), p));
+            vec2 dh = clamp(luminance(center.rgb) - neighbour, vec2(-0.18), vec2(0.18));
+            float gain = bevel * min(strength * 2.5, 1.0);
+            grad += sign(p) * edge * dh * (1.45 * gain);
+            ao *= 1.0 - min(0.12, dot(edge, max(-dh, vec2(0.0))) * (0.49 * gain));
+        }
+    #endif
     grad = clamp(grad, vec2(-0.55), vec2(0.55));
     return safeNormalize(vec3(grad.x, grad.y, 1.0));
 }
@@ -47,7 +62,7 @@ PBRMaterial decodeMaterial(
     int matId,
     vec2 atlasSize,
     float viewDist,
-    vec2 dx, vec2 dy, vec4 bounds
+    vec2 dx, vec2 dy, vec4 bounds, vec4 center
 ) {
     PBRMaterial mat;
     mat.tangentNormal = vec3(0.0, 0.0, 1.0);
@@ -107,7 +122,16 @@ PBRMaterial decodeMaterial(
                 mat.f0            = 0.04;
                 mat.porosityOrSSS = 0.18;
             }
-            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul, dx, dy, bounds);
+            float bevel = 0.0;
+            #if BLOCK_RELIEF > 0
+                // Block entities supply a zero alpha sentinel. Require a valid tile.
+                if (matId == MAT_DEFAULT && center.a >= 0.999 && bounds.z - bounds.x < 0.999) {
+                    float footprint = max(length(dx * atlasSize), length(dy * atlasSize));
+                    bevel = float(BLOCK_RELIEF) * (1.0 - smoothstep(0.20, 0.90, footprint))
+                          * (1.0 - smoothstep(5.0, 13.0, viewDist));
+                }
+            #endif
+            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul, dx, dy, bounds, center, bevel, mat.ao);
         #endif
     }
 

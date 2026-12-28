@@ -1,6 +1,7 @@
 #include "/lib/settings.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/space.glsl"
+#define AMBER_GALACTIC_SKY
 #include "/lib/atmosphere/sky_overworld.glsl"
 #include "/lib/atmosphere/nether_env.glsl"
 #include "/lib/atmosphere/end_sky.glsl"

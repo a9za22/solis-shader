@@ -254,9 +254,9 @@ vec3 evaluateCumulusLighting(
         directColor *= 1.0 - sculpt * (1.0 - rain) * dayWeight * 0.45;
         directColor = directColor / (1.0 + luminance(directColor) * 0.065);
         // Illuminate optically thin boundaries and retain the darker bases.
-        directColor += lightRad * edge * (rim * strength * (0.155 + sunsetWeight * 0.76));
+        directColor += lightRad * edge * (rim * strength * (0.184 + sunsetWeight * 0.92));
         float silver = pow4(saturate(cosTheta)) * (1.0 - dayWeight) * (1.0 - rain);
-        directColor += lightRad * vec3(0.38,0.66,1.0) * (silver * rim);
+        directColor += lightRad * vec3(0.49,0.89,1.34) * (silver * rim);
     #endif
     // Crevice-aware Ambient Sky Scattering (uses detailed density.y for sculpted cauliflower AO!)
     float ambAO = saturate((1.0 - density.y * 0.78) * (0.20 + 0.80 * sqrt(saturate(hNorm))));
@@ -272,7 +272,10 @@ vec3 evaluateCumulusLighting(
         ambientColor *= mix(vec3(1.0), vec3(0.65, 0.46, 0.76), dusk);
         ambientColor += vec3(0.39, 0.070, 0.026) * (dusk * ambAO * saturate(0.4 + sunFacing));
         ambientColor *= mix(vec3(1.0),vec3(0.78,0.81,0.95),(1.0-ambAO)*(1.0-rain));
-        ambientColor += vec3(0.059,0.018,0.018) * (dusk * ambAO * ambAO);
+        ambientColor += vec3(0.070,0.022,0.022) * (dusk * ambAO * ambAO);
+        // Lavender occlusion under lit banks; silver edges retain a blue sky fill.
+        ambientColor *= mix(vec3(1.0),vec3(0.81,0.77,0.98),dusk*(1.0-ambAO));
+        ambientColor += vec3(0.003,0.008,0.019) * ((1.0-dayWeight)*ambAO*ambAO*(1.0-rain));
     #endif
     return max(directColor + ambientColor, vec3(0.0));
 }

@@ -37,8 +37,13 @@ void main() {
     vec3 viewDirTS = safeNormalize(transpose(vTBNWorld) * viewDirWorld);
     float viewDist = length(vViewPos);
 
+    // Use one normal lookup for both the height test and the material.
+    vec4 normalSample = vec4(0.5, 0.5, 1.0, 1.0);
+    #if LABPBR_ENABLED == 1
+        normalSample = textureGrad(normals, vTexCoord, uvDx, uvDy);
+    #endif
     if (!isFoliageMat(vMatId)) {
-        uv = applyLabPBRParallax(normals, vTexCoord, uvDx, uvDy, vMidTexCoord, vTileHalfSize, viewDirTS, viewDist, pomShadow);
+        uv = applyLabPBRParallax(normals, normalSample, vTexCoord, uvDx, uvDy, vMidTexCoord, vTileHalfSize, viewDirTS, viewDist, pomShadow);
     }
 
     vec4 texCol = textureGrad(gtexture, uv, uvDx, uvDy);
@@ -50,10 +55,10 @@ void main() {
     vec3 albedoLin  = srgbToLinear(albedoSrgb);
     float vanillaAO = saturate(vColor.a) * pomShadow;
 
-    vec4 normalSample = vec4(0.5, 0.5, 1.0, 1.0);
+
     vec4 specSample   = vec4(0.0);
     #if LABPBR_ENABLED == 1
-        normalSample = textureGrad(normals, uv, uvDx, uvDy);
+        if (any(notEqual(uv, vTexCoord))) normalSample = textureGrad(normals, uv, uvDx, uvDy);
         specSample   = textureGrad(specular, uv, uvDx, uvDy);
     #endif
 
@@ -63,7 +68,7 @@ void main() {
     if (any(lessThanEqual(extent, vec2(0.0))) || any(greaterThan(abs(uv-vMidTexCoord), vTileHalfSize + 1e-5))) {
         bounds = vec4(0.0, 0.0, 1.0, 1.0);
     }
-    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz, viewDist, uvDx, uvDy, bounds);
+    PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz, viewDist, uvDx, uvDy, bounds, texCol);
 
     vec3 geoNormalWorld = safeNormalize(vTBNWorld[2]);
     vec3 perturbedWorld = safeNormalize(vTBNWorld * mat.tangentNormal);

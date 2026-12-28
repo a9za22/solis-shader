@@ -133,6 +133,12 @@ vec3 applyUnderwaterVolumetricFog(
     vec3 totalTrans = exp(-sigmaExt * dist);
 
     vec3 ambWater = mix(vec3(0.004, 0.014, 0.032), vec3(0.032, 0.165, 0.245), dayWeight) * mix(1.0, 0.45, rain);
+    #if SOLIS_RADIANCE > 0
+        // Skylit water is lighter above the eye. Preserve the extinction
+        // integral on every ray, with cooler fill below the horizon.
+        float lift = smoothstep(-0.36,0.68,rayDir.y);
+        ambWater *= mix(vec3(0.38,0.68,0.91),vec3(0.84,1.08,1.10),lift);
+    #endif
     vec3 result = sceneColor * totalTrans + ambWater * (1.0 - totalTrans);
 
     float marchDist = min(dist, 44.0);
@@ -167,30 +173,50 @@ vec3 applyUnderwaterVolumetricFog(
         float causticMask = smoothstep(0.04,0.32,lightDir.y);
 
         vec3 inScatter = vec3(0.0);
-        for (int i = 0; i < steps; ++i) {
-            vec3 sUV = distortShadowClip(sClip) * 0.5 + 0.5;
-            bool outside = sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998 || sUV.z >= 0.999;
-            float blocker = textureLod(shadowTex1,sUV.xy,0.0).r;
-            float vis = (outside || sUV.z-0.0008 <= blocker) ? 1.0 : 0.0;
-            // Keep the full step count and both frequencies of the caustic LUT.
-            float causticBeam = 0.45;
-            #if WATER_CAUSTICS == 1
-                if (lightDir.y > 0.04) {
-                    vec4 uv = causticUV + causticStep * float(i);
-                    float c1 = textureLod(weatherCausticTex,uv.xy,0.0).a;
-                    float c2 = textureLod(weatherCausticTex,uv.zw,0.0).a;
-                    float web = pow(saturate(c1*0.60+c2*0.55+c1*c2*1.45),1.30);
-                    causticBeam += 1.85 * causticMask * web;
-                }
-            #endif
-            float depthBelow = max(63.0 - (sampleWorld.y+stepFeet.y*float(i)),0.0);
-            vec3 attenuation = exp(-sigmaExt * ((float(i)+jitter)*dt+depthBelow*0.65));
-            inScatter += attenuation * (causticBeam * vis);
-            sClip += sClipStep;
+        // Issue two independent sample chains together. Keep the original
+        // attenuation and accumulation order for all 8, 10 or 14 samples.
+        const int GROUP = 2;
+        for (int j = 0; j < steps; j += GROUP) {
+            float gain[GROUP];
+            for (int k = 0; k < GROUP; ++k) {
+                int i = j+k;
+                vec3 sUV = distortShadowClip(sClip) * 0.5 + 0.5;
+                bool outside = sUV.x <= 0.002 || sUV.x >= 0.998 || sUV.y <= 0.002 || sUV.y >= 0.998 || sUV.z >= 0.999;
+                float blocker = textureLod(shadowTex1,sUV.xy,0.0).r;
+                float vis = (outside || sUV.z-0.0008 <= blocker) ? 1.0 : 0.0;
+                // Keep the full step count and both frequencies of the caustic LUT.
+                float causticBeam = 0.45;
+                #if WATER_CAUSTICS == 1
+                    if (lightDir.y > 0.04) {
+                        vec4 uv = causticUV + causticStep * float(i);
+                        float c1 = textureLod(weatherCausticTex,uv.xy,0.0).a;
+                        float c2 = textureLod(weatherCausticTex,uv.zw,0.0).a;
+                        float web = pow(saturate(c1*0.60+c2*0.55+c1*c2*1.45),1.30);
+                        causticBeam += 1.85 * causticMask * web;
+                    }
+                #endif
+                gain[k] = causticBeam * vis;
+                sClip += sClipStep;
+            }
+            for (int k = 0; k < GROUP; ++k) {
+                int i = j+k;
+                if (i >= steps) break;
+                float depthBelow = max(63.0 - (sampleWorld.y+stepFeet.y*float(i)),0.0);
+                vec3 attenuation = exp(-sigmaExt * ((float(i)+jitter)*dt+depthBelow*0.65));
+                inScatter += attenuation * (gain[k]);
+            }
         }
         inScatter *= dt;
 
+        #if SOLIS_RADIANCE > 0
+            // Keep the light shafts coloured and protect the solar window.
+            shaftTint *= vec3(0.47,0.87,1.10);
+            vec3 scatter = inScatter * lightRad * shaftTint;
+            float veil = 1.0 / (1.0 + 0.011*luminance(scatter)*phase);
+            result += scatter * (0.042 * float(GODRAY_STRENGTH) * phase * veil);
+        #else
         result += inScatter * lightRad * shaftTint * (0.042 * float(GODRAY_STRENGTH) * phase);
+        #endif
     }
 
     return max(result, vec3(0.0));

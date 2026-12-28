@@ -13,21 +13,26 @@ in vec2 vTexCoord;
 layout(location = 0) out vec4 outColor;
 
 uniform ivec2 eyeBrightnessSmooth;
+uniform vec3 sunPosition;
+uniform mat4 gbufferModelViewInverse;
 
 void main() {
     vec3 scene = textureLod(colortex5, vTexCoord, 0.0).rgb;
 
     #if BLOOM_ENABLED == 1
         vec2 texel = 1.0 / vec2(viewWidth, viewHeight);
-        vec3 wideHalo  = kawaseBlur4(colortex8, vTexCoord, texel, 15.0);
-        vec3 tightGlow = kawaseBlur4(colortex8, vTexCoord, texel, 4.5);
-        vec3 bloom = (tightGlow * 0.55 + wideHalo * 0.45) * (0.065 * float(BLOOM_STRENGTH));
+        vec3 halo = softHalo(colortex8, vTexCoord, vec2(0.0, texel.y)) * float(BLOOM_STRENGTH);
+        vec3 bloom = halo * 0.065;
         #if defined(DIMENSION_OVERWORLD) && SOLIS_RADIANCE > 0
-            // At low sky access, redistribute some bloom into a closer halo.
+            // At low sky access, keep light from large sources bounded.
             // The response is bounded even for a large lava field.
             float indoor = 1.0 - smoothstep(0.04,0.78,float(eyeBrightnessSmooth.y)/240.0);
-            vec3 local = tightGlow * 0.086 + wideHalo * 0.026;
-            bloom += local * (indoor * float(BLOOM_STRENGTH)) / (1.0 + local * 2.4);
+            float daylight = (mat3(gbufferModelViewInverse) * sunPosition).y / max(length(sunPosition),1.0e-5);
+            float moonlit = (1.0-smoothstep(-0.28,0.06,daylight))*(1.0-indoor);
+            vec3 glow = 0.205 * halo;
+            bloom += (moonlit*glow)/(1.0+2.0*glow);
+            vec3 local = 0.112 * halo;
+            bloom += local * indoor / (1.0 + local * 2.4);
         #endif
         scene += bloom;
     #endif

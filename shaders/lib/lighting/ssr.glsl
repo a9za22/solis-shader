@@ -20,13 +20,17 @@ vec4 traceScreenSpaceReflection(
     mat4 projInv,
     vec2 pixelPos,
     int frame,
-    float roughness
+    float roughness,
+    bool isShoreRay
 ) {
     if (roughness >= 0.85 || viewReflDir.z >= 0.55) return vec4(0.0);
 
     // Offset ray origin along geometric normal to avoid grazing self-intersection
     float viewDist = abs(viewPos.z);
-    vec3 startView = viewPos + viewGeoNormal * (0.035 + viewDist * 0.008) + viewReflDir * 0.015;
+    // The opaque depth texture has no liquid receiver to self-intersect.
+    // Growing the bias with distance lifts the ray over low distant banks.
+    float bias = isShoreRay ? 0.012 : (0.035 + viewDist * 0.008);
+    vec3 startView = viewPos + viewGeoNormal * bias + viewReflDir * 0.015;
     float maxRayDist = min(viewDist * 5.0 + 36.0, 140.0);
     // Clamp ray so it never crosses camera near plane (z = -0.05)
     if (viewReflDir.z > 0.001) {
@@ -46,6 +50,8 @@ vec4 traceScreenSpaceReflection(
 
     bool skipHandDepth = (startScr.z >= 0.565);
 
+    vec2 res = vec2(textureSize(depthTex,0));
+    float depart = isShoreRay ? 0.55 / max(res.y,1.0) : 0.0025;
     const int MAX_STEPS = 32;
     float jitter = temporalIGN(pixelPos, frame);
 
@@ -55,6 +61,7 @@ vec4 traceScreenSpaceReflection(
     float currT = 0.0;
     float prevDiff = -1.0;
     float prevRayZ = startView.z;
+    float bankConfidence = 1.0;
 
     // Smooth non-linear t-schedule; refine BEFORE tight thickness check to eliminate zebra banding!
     // Fetch neighbouring depths together, then consume in original order.
@@ -78,7 +85,7 @@ vec4 traceScreenSpaceReflection(
                 break;
             }
             float rayZ = fastViewZ(scr.z, proj);
-            if (length(scr.xy - startScr.xy) <= 0.0025) {
+            if (length(scr.xy - startScr.xy) <= depart) {
                 prevRayZ = rayZ;
                 continue;
             }
@@ -121,6 +128,12 @@ vec4 traceScreenSpaceReflection(
                 float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
                 if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&
                     refinedDiff >= -0.05 && refinedDiff <= fineThickness) {
+                    if (isShoreRay) {
+                        // Reject depth discontinuities gradually. Keep clipped
+                        // rays from painting vertical streaks on distant water.
+                        float slack = max(0.19, abs(bestRayZ)*0.009 + stepDepthDelta*0.08);
+                        bankConfidence = 1.0 - smoothstep(slack, max(fineThickness,slack+0.08), refinedDiff);
+                    }
                     hit = true;
                     hitUV = bestUV;
                     break;
@@ -135,13 +148,32 @@ vec4 traceScreenSpaceReflection(
     if (!hit) return vec4(0.0);
 
     vec2 edgeDist = min(hitUV, 1.0 - hitUV);
-    float edgeFade = smoothstep(0.0, 0.08, min(edgeDist.x, edgeDist.y));
+    float edgeFade = isShoreRay
+        ? smoothstep(0.0, 0.042, min(edgeDist.x*res.x/res.y, edgeDist.y))
+        : smoothstep(0.0, 0.08, min(edgeDist.x, edgeDist.y));
     float roughFade = 1.0 - smoothstep(0.45, 0.85, roughness);
     float dirFade = 1.0 - smoothstep(0.20, 0.55, viewReflDir.z);
     float confidence = saturate(edgeFade * roughFade * dirFade);
 
     vec3 reflCol = textureLod(colorTex, hitUV, 0.0).rgb;
-    return vec4(reflCol, confidence);
+    if (isShoreRay) {
+        // Never filter the bright sky across a thin silhouette at water level.
+        ivec2 texel = ivec2(hitUV * res);
+        vec3 solid = texelFetch(colorTex,texel,0).rgb;
+        float contrast = abs(luminance(reflCol) - luminance(solid));
+        float edge = smoothstep(0.08,0.45,contrast/(0.10+luminance(solid)));
+        reflCol = mix(reflCol,solid,edge);
+    }
+    return vec4(reflCol, confidence * bankConfidence);
+}
+
+// Metal, glass and underwater TIR retain the general ray bias.
+vec4 traceScreenSpaceReflection(
+    sampler2D colorTex, sampler2D depthTex, vec3 viewPos, vec3 viewReflDir,
+    vec3 viewGeoNormal, mat4 proj, mat4 projInv, vec2 pixelPos, int frame, float roughness
+) {
+    return traceScreenSpaceReflection(colorTex,depthTex,viewPos,viewReflDir,viewGeoNormal,
+                                      proj,projInv,pixelPos,frame,roughness,false);
 }
 
 // Dynamic Rain Wetness, Puddle Mask & Animated Raindrop Ripples

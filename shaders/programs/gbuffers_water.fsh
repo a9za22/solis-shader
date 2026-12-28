@@ -3,6 +3,7 @@
 #include "/lib/common/noise.glsl"
 #include "/lib/common/space.glsl"
 #include "/lib/materials/block_ids.glsl"
+#define AMBER_GALACTIC_SKY
 #include "/lib/atmosphere/sky_overworld.glsl"
 #include "/lib/lighting/brdf.glsl"
 #include "/lib/lighting/ssr.glsl"
@@ -89,12 +90,6 @@ void main() {
     if (vMatId == MAT_WATER) {
         vec3 N = computeWaterNormal(worldPos, vGeoNormalWorld, frameTimeCounter, rainStrength, length(vFeetPos));
         if (dot(N, V) < 0.0) N = -N;
-        vec3 Nview = safeNormalize(mat3(gbufferModelView) * N);
-
-        float opaqueDepth = texture(depthtex1, screenUV).r;
-        vec3 opaqueView = screenToView(vec3(screenUV, opaqueDepth), gbufferProjectionInverse);
-        float rawWaterDepth = max(length(opaqueView) - length(vViewPos), 0.05);
-
         // --- Branch 1A: Underwater looking UP through water surface (Snell's Window + Total Internal Reflection) ---
         if (isEyeInWater == 1) {
             float NdotV = max(dot(N, V), 0.01);
@@ -132,19 +127,47 @@ void main() {
             return;
         }
 
+        vec3 Nview = safeNormalize(mat3(gbufferModelView) * N);
+
+        float opaqueDepth = texture(depthtex1, screenUV).r;
+        vec3 opaqueView = screenToView(vec3(screenUV, opaqueDepth), gbufferProjectionInverse);
+        float rawWaterDepth = max(length(opaqueView) - length(vViewPos), 0.05);
+
         // --- Branch 1B: Above water looking down/across water ---
         // Bend towards the submerged surface. Translating every UV by
         // the upward screen normal stretched the path cap down the wall.
         // A bounded projection keeps the footprint tied to the water column.
         float reach = rawWaterDepth / (max(-vViewPos.z, 0.1) + rawWaterDepth);
         vec2 slope = Nview.xy + (vViewPos.xy / max(-vViewPos.z, 0.1)) * Nview.z;
+        // The smooth interface shifts the whole bed. Limit this bulk shift
+        // in close shallow views, preserving the animated normal residual.
+        vec3 face = mat3(gbufferModelView) * vGeoNormalWorld;
+        float nearBed = 1.0 - smoothstep(1.0, 3.0, rawWaterDepth);
+        nearBed *= (1.0 - smoothstep(3.0, 8.0, -vViewPos.z)) * smoothstep(0.8, 0.98, vGeoNormalWorld.y);
+        slope -= (0.82 * nearBed) * (face.xy + (vViewPos.xy / max(-vViewPos.z, 0.1)) * face.z);
         vec2 lens = vec2(gbufferProjection[0].x,gbufferProjection[1].y);
         vec2 refractOffset = -slope * lens * min(0.029, 0.068*reach)
                            * float(WATER_WAVE_STRENGTH);
         // Limit displacement per axis before the viewport boundary to avoid edge streaks.
         vec2 border = min(screenUV, 1.0-screenUV);
-        vec2 refractUV = screenUV + refractOffset * (border / (border + abs(refractOffset)));
-        float refrDepth = texture(depthtex1, refractUV).r;
+        vec2 shift = refractOffset * (border / (border + abs(refractOffset)));
+        vec2 refractUV = screenUV + shift;
+        float refrDepth = textureLod(depthtex1, refractUV, 0.0).r;
+        // A hard reset to the unrefracted UV duplicates the submerged bank.
+        // Find the first foreground silhouette and ease the bend into it.
+        float guardDepth = textureLod(depthtex1, clamp(screenUV + 5.0 * shift, vec2(0.0), vec2(1.0)), 0.0).r;
+        if (min(refrDepth, guardDepth) <= gl_FragCoord.z) {
+            float lo = 0.0;
+            float hi = refrDepth <= gl_FragCoord.z ? 1.0 : 5.0;
+            for (int i = 0; i < 6; ++i) {
+                float mid = 0.5 * (lo + hi);
+                vec2 probe = clamp(screenUV + mid * shift, vec2(0.0), vec2(1.0));
+                if (textureLod(depthtex1, probe, 0.0).r > gl_FragCoord.z) lo = mid;
+                else hi = mid;
+            }
+            refractUV = screenUV + shift * smoothstep(0.0, 5.0, lo);
+            refrDepth = textureLod(depthtex1, refractUV, 0.0).r;
+        }
         vec3 refrView = screenToView(vec3(refractUV, refrDepth), gbufferProjectionInverse);
         vec3 bedFeet = viewToFeet(refrView, gbufferModelViewInverse);
         // A nearer object or a point above the water plane is not a valid bed.
@@ -180,6 +203,12 @@ void main() {
 
         // Reflection: Physical Sky + High-Range Water SSR
         vec3 R = reflect(-V, N);
+        // Below the geometric horizon the reflected ray would hit the
+        // submerged bed. Limit only its downward component at grazing angles.
+        if (abs(vGeoNormalWorld.y)>0.85 && R.y<0.015) {
+            R.y = 0.015*0.015 / max(0.030 - R.y,0.015);
+            R = safeNormalize(R);
+        }
         #if defined(DIMENSION_NETHER)
             vec3 skyRefl = vec3(0.24, 0.07, 0.04);
         #elif defined(DIMENSION_END)
@@ -197,7 +226,7 @@ void main() {
             vec3 viewReflDir = safeNormalize(mat3(gbufferModelView) * R);
             vec3 faceGeoN = (dot(vGeoNormalWorld, V) < 0.0) ? -vGeoNormalWorld : vGeoNormalWorld;
             vec3 viewGeoN = safeNormalize(mat3(gbufferModelView) * faceGeoN);
-            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03);
+            vec4 ssr = traceScreenSpaceReflection(colortex7, depthtex1, vViewPos, viewReflDir, viewGeoN, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter, 0.03, true);
             // The reflected scene already contains the lighting at the hit.
             // Temper bright low-angle reflections to retain the dark bank.
             #if defined(DIMENSION_NETHER) || defined(DIMENSION_END)

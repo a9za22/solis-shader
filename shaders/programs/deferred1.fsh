@@ -183,6 +183,18 @@ void main() {
         bool isMetal = (labF0 >= 0.90);
         lit += albedo * skyAmb * (skyMask * totalAO * (isMetal ? 0.16 : 1.05));
 
+        #if SOLIS_RADIANCE > 0
+            // Cool skylight and a grazing warm return on exposed surfaces.
+            // Both vanish in enclosed rooms and under storm clouds.
+            float openSky = skyMask*totalAO*(1.0-rainStrength)*(isMetal?0.14:1.0);
+            float dusk = exp2(-pow2((sunDir.y - 0.095)*6.3));
+            float night = 1.0 - smoothstep(-0.25,-0.04,sunDir.y);
+            float horizon = 1.0-abs(N.y);
+            vec3 bounce = vec3(0.019,0.060,0.131) * (night*(0.36 + 0.64*saturate(N.y)));
+            bounce += vec3(0.12,0.040,0.018)*(dusk*(0.20+0.80*horizon));
+            lit += albedo * bounce * openSky;
+        #endif
+
         // Cave / night minimum readable bounce + Night Vision
         lit += albedo * vec3(caveBase) * totalAO;
 

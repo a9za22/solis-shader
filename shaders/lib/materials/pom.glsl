@@ -7,6 +7,7 @@
 // Parallax Occlusion Mapping (LabPBR 1.3 height stored in normals.a)
 vec2 applyLabPBRParallax(
     sampler2D normalSampler,
+    vec4 baseN,
     vec2 texCoord,
     vec2 uvDx, vec2 uvDy,
     vec2 midTexCoord,
@@ -21,7 +22,7 @@ vec2 applyLabPBRParallax(
         return texCoord;
     #else
         if (viewDist >= 36.0 || any(lessThanEqual(tileHalfSize, vec2(1e-6))) || any(greaterThan(tileHalfSize, vec2(0.5)))) return texCoord;
-        vec4 baseN = textureGrad(normalSampler, texCoord, uvDx, uvDy);
+
         // If height channel is flat 1.0 or 0.0 everywhere, skip raymarch
         if (baseN.a >= 0.995 || baseN.a <= 0.005) return texCoord;
 

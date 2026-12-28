@@ -43,6 +43,7 @@ const float sunPathRotation = -32.0; // [-45.0 -32.0 -20.0 0.0 32.0]
 #define RAIN_PUDDLES 1 // [0 1]
 
 // --- Materials & Dual-Track PBR ---
+#define BLOCK_RELIEF 1 // [0 1 2]
 #define AUTO_PBR 1 // [0 1]
 #define AUTO_NORMAL_STRENGTH 0.4 // [0.0 0.4 0.8 1.2]
 #define LABPBR_ENABLED 1 // [0 1]

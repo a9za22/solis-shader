@@ -285,3 +285,9 @@ value.OVERLAY_GUARD.0=关
 value.OVERLAY_GUARD.1=开
 value.CLOUD_BATCH.0=关
 value.CLOUD_BATCH.1=开
+
+option.BLOCK_RELIEF=方块浅浮雕
+option.BLOCK_RELIEF.comment=根据原版贴图的亮暗给近处普通方块增加细小的棱边和凹缝。需要自动 PBR 和非零微法线强度。
+value.BLOCK_RELIEF.0=关闭
+value.BLOCK_RELIEF.1=轻微
+value.BLOCK_RELIEF.2=明显

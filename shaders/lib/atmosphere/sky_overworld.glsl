@@ -5,6 +5,10 @@
 #include "/lib/common/math.glsl"
 #include "/lib/common/noise.glsl"
 
+#ifdef AMBER_GALACTIC_SKY
+    // The composite pass binds its own 3D cloud volume in this slot.
+    uniform sampler2D colortex9;
+#endif
 uniform int moonPhase; // Iris, 0 = full, 4 = new.
 
 // Henyey-Greenstein scattering phase function
@@ -119,7 +123,7 @@ vec3 getSkyAmbient(vec3 normalWorld, vec3 sunDir, float rain) {
 
 // Procedural sharp starry night sky + subtle Milky Way band
 vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
-    if (nightWeight <= 0.01 || rayDir.y < -0.05) return vec3(0.0);
+    if (nightWeight <= 0.01 || rayDir.y <= 0.0) return vec3(0.0);
 
     vec3 dir = safeNormalize(rayDir);
     dir.xz = rot2D(time * 0.0015) * dir.xz;
@@ -142,11 +146,11 @@ vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
             vec3 center = (vec3(fract(rnd.y*31.71+rnd.z*17.9),rnd.yz) - 0.5) * 0.47;
             vec3 delta = local - center;
             float r2 = dot(delta,delta);
-            float core = exp2(-r2 * mix(290.0,96.0,power*power));
-            float halo = exp2(-r2 * 52.0) * (0.095 * pow4(power));
+            float core = exp2(-r2 * mix(255.0,72.0,power*power));
+            float halo = exp2(-r2 * 52.0) * (0.155 * pow4(power));
             float fade = 1.0 - smoothstep(0.045,0.0676,r2);
             float twinkle = 0.94 + 0.06 * sin(time*(1.4 + rnd.y*2.6) + rnd.z*TAU);
-            star = (core + halo) * fade * twinkle * (0.04 + power * power * 1.60);
+            star = (core + halo) * fade * twinkle * (0.065 + power * power * 2.85);
         }
     #else
     if (rnd.x > 0.966) {
@@ -160,15 +164,47 @@ vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
     vec3 starTint = mix(vec3(0.72, 0.86, 1.0), vec3(1.0, 0.86, 0.68), rnd.y);
 
     float band = exp(-pow2(dot(dir, safeNormalize(vec3(0.35, 0.45, -0.82))) * 4.5));
-    float mwNoise = fbm3D(dir * 5.5 + vec3(1.2, 3.4, 2.1), 4);
+    float mwNoise;
+    float stardust = 0.46;
+    float obscured = 0.0;
+    #ifdef AMBER_GALACTIC_SKY
+        // Smooth spherical coordinates keep the band continuous over the seam.
+        // The high and low bytes together preserve the original fine luminance.
+        if (all(equal(textureSize(colortex9,0),ivec2(4096,1024)))) {
+            vec3 pole = normalize(vec3(0.35,0.45,-0.82));
+            vec3 side = normalize(cross(pole,vec3(0,1,0)));
+            vec3 apex = cross(side,pole);
+            float latitude = asin(clamp(dot(dir,pole),-1.0,1.0));
+            vec2 lon = vec2(dot(dir,side), dot(dir,apex));
+            float longitude = dot(lon,lon)>1e-8 ? atan(lon.y,lon.x) : 0.0;
+            vec2 uv = vec2(longitude/TAU,clamp(latitude/1.6,-0.4995,0.4995))+0.5;
+            vec4 radiance = textureLod(colortex9,uv,0.0);
+            mwNoise = dot(radiance.rg,vec2(256.0,1.0)/257.0);
+            stardust = radiance.b;
+            obscured = radiance.a;
+        } else
+    #endif
+    {
+        mwNoise = fbm3D(dir * 5.5 + vec3(1.2, 3.4, 2.1), 4);
+    }
     vec3 milkyWay = vec3(0.028, 0.044, 0.095) * band * smoothstep(0.32, 0.72, mwNoise);
 
     #if SOLIS_RADIANCE > 0
         // Use the existing four-octave field for a soft dust lane along the band.
-        float cloudlet = smoothstep(0.38,0.70,mwNoise);
+        // A narrow core and a broad scattering layer share the same four
+        // octaves. Both are fixed in star space as the sky turns.
+        float cloudlet = smoothstep(0.36,0.69,mwNoise);
         float dust = 1.0 - pow4(band) * (1.0 - cloudlet) * 0.55;
         vec3 nebulosity = mix(vec3(0.012,0.027,0.072),vec3(0.081,0.047,0.092),cloudlet);
-        milkyWay = (milkyWay + nebulosity * (band * band * (0.30 + cloudlet))) * dust;
+        float lane = pow4(band);
+        float pearl = smoothstep(0.47,0.75,mwNoise);
+        vec3 coreLight = mix(vec3(0.010,0.055,0.097),vec3(0.19,0.12,0.072),pearl);
+        milkyWay = (milkyWay + nebulosity * (band * band * (0.35 + cloudlet))
+                   + coreLight * (lane * (0.12 + pearl))) * dust;
+        float dustLight = max(0.0,stardust-0.27);
+        milkyWay = milkyWay * (0.38 + 1.36*stardust) * (1.0-0.72*obscured)
+                 + vec3(0.11,0.15,0.24) * (dustLight*dustLight*lane*1.9);
+        star *= 1.0 + 1.3*band;
     #endif
     float horizonFade = smoothstep(0.0, 0.22, rayDir.y);
     return (starTint * star * 1.65 + milkyWay) * nightWeight * horizonFade;
@@ -184,13 +220,16 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
     float nightWeight  = 1.0 - smoothstep(-0.10, 0.08, sunH);
     float sunsetWeight = exp(-pow2((sunH - 0.02) * 7.5));
 
+    float cosSun = dot(rd, sunDir);
+    // At night the daylight term has exactly zero weight.
+    vec3 daySky = vec3(0.0);
+    if (sunH > -0.12) {
     float viewOptical = 1.0 / (up + 0.11 * pow(max(up * 57.3 + 2.5, 1.0), -1.2));
     viewOptical = min(viewOptical, 13.0);
 
     vec3 betaR = vec3(0.14, 0.36, 0.96);
     vec3 betaM = vec3(0.18, 0.16, 0.14);
 
-    float cosSun = dot(rd, sunDir);
     float rPhase = phaseRayleigh(cosSun);
     float mPhase = phaseHG(cosSun, 0.78) * 0.72 + phaseHG(cosSun, 0.94) * 0.28;
 
@@ -204,14 +243,15 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
     #if COLOR_STYLE == 0
         // Crystal-clear azure zenith with airy bright horizon
         vec3 zenithRich = mix(vec3(0.14, 0.38, 0.96), vec3(0.06, 0.24, 0.82), pow(up, 0.55));
-        vec3 daySky = (rayleighScatter * vec3(0.95, 1.18, 1.48) + mieScatter * vec3(1.30, 1.06, 0.80)) * (1.55 * sunExt + vec3(0.06, 0.14, 0.34));
+        daySky = (rayleighScatter * vec3(0.95, 1.18, 1.48) + mieScatter * vec3(1.30, 1.06, 0.80)) * (1.55 * sunExt + vec3(0.06, 0.14, 0.34));
         daySky = mix(daySky, zenithRich * 1.15, pow(up, 0.75) * 0.38);
     #elif COLOR_STYLE == 3
-        vec3 daySky = (rayleighScatter * vec3(0.82, 0.90, 0.98) + mieScatter * vec3(0.86, 0.88, 0.92)) * (1.15 * sunExt + vec3(0.10, 0.14, 0.20));
+        daySky = (rayleighScatter * vec3(0.82, 0.90, 0.98) + mieScatter * vec3(0.86, 0.88, 0.92)) * (1.15 * sunExt + vec3(0.10, 0.14, 0.20));
     #else
-        vec3 daySky = (rayleighScatter * vec3(0.96, 1.12, 1.38) + mieScatter * vec3(1.32, 0.98, 0.74)) * (1.42 * sunExt + vec3(0.06, 0.12, 0.28));
+        daySky = (rayleighScatter * vec3(0.96, 1.12, 1.38) + mieScatter * vec3(1.32, 0.98, 0.74)) * (1.42 * sunExt + vec3(0.06, 0.12, 0.28));
     #endif
 
+    }
     // Rich golden-rose sunset/sunrise belt
     float horizonBelt = exp(-up * 6.0);
     float sunAzimuth = pow(saturate(cosSun * 0.5 + 0.5), 2.4);
@@ -222,6 +262,12 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
     float cosMoon = dot(rd, moonDir);
     vec3 moonGlow = vec3(0.18, 0.30, 0.58) * (phaseHG(cosMoon, 0.80) * 0.45 + 0.03) * nightWeight;
 
+    #if SOLIS_RADIANCE > 0
+        float zenithNight = smoothstep(0.02,0.82,up);
+        nightBase *= mix(vec3(1.03,1.23,1.40),vec3(0.62,0.81,1.10),zenithNight);
+        // Separate the cool lunar silver from the warm horizon.
+        moonGlow *= vec3(0.90,1.07,1.13);
+    #endif
     vec3 sky = mix(nightBase + moonGlow, daySky, dayWeight) + twilightGlow;
 
     #if SOLIS_RADIANCE > 0
@@ -247,6 +293,10 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
         sky += vec3(0.030,0.046,0.155) * (goldenHour * dome * (1.0 - 0.6*facing));
         float belt = exp2(-pow2((up - 0.12)*10.8)) * (1.0-facing);
         sky += vec3(0.15,0.039,0.098) * (belt * goldenHour);
+        // Luminous peach toward the sun, lavender in the upper afterglow.
+        float afterglow = lowSun * (1.0-smoothstep(0.095,0.47,up));
+        sky += (vec3(0.158,0.049,0.011)*facing + vec3(0.041,0.012,0.064)*(1.0-facing))
+             * afterglow * smoothstep(-0.19,0.015,sunH);
         // A soft shoulder on the aerosol peak retains the separation of the solar disk.
         float haze = max(0.0,luminance(sky)-0.68);
         sky /= 1.0 + haze * (0.19 * goldenHour + 0.045 * clear);
