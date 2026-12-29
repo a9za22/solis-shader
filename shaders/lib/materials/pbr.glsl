@@ -24,7 +24,7 @@ bool hasExternalLabPBR(vec4 normalSample, vec4 specSample) {
 }
 
 // Synthesize subtle Sobel micro-normal from vanilla albedo texture luminance
-vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength, vec2 dx, vec2 dy, vec4 bounds, vec4 center, float bevel, inout float ao) {
+vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float strength, vec2 dx, vec2 dy, vec4 bounds, vec4 center, float bevel, int surfaceId, inout float ao) {
     if (strength <= 0.001) return vec3(0.0, 0.0, 1.0);
     vec2 texel = 1.0 / max(atlasSize, vec2(256.0));
     vec4 tL = textureGrad(texSampler, clamp(uv + vec2(-texel.x, 0.0), bounds.xy, bounds.zw), dx, dy);
@@ -44,6 +44,20 @@ vec3 computeAutoMicroNormal(sampler2D texSampler, vec2 uv, vec2 atlasSize, float
             vec2 neighbour = mix(vec2(lL, lD), vec2(lR, lU), step(vec2(0.0), p));
             vec2 dh = clamp(luminance(center.rgb) - neighbour, vec2(-0.18), vec2(0.18));
             float gain = bevel * min(strength * 2.5, 1.0);
+            // Glossy blocks retain the flat interiors and high specular
+            // response. Roll the normal only at the lip of a complete tile.
+            if (surfaceId == MAT_POLISHED || surfaceId == MAT_METAL) {
+                vec2 span = (bounds.zw-bounds.xy)*atlasSize + 1.;
+                vec2 pos = (uv-.5*(bounds.xy+bounds.zw))*atlasSize;
+                float weight = bevel * min(1., float(AUTO_NORMAL_STRENGTH)*2.5);
+                if (min(span.x,span.y) >= 15.5 && abs(span.x-span.y) < .1) {
+                    vec2 rim = 1.-smoothstep(vec2(.02),vec2(.60),.5*span-abs(pos));
+                    grad += sign(pos)*rim*weight*(surfaceId == MAT_METAL ? .105 : .080);
+                    ao *= 1. - .035*weight*max(rim.x,rim.y);
+                }
+                gain = weight * (surfaceId == MAT_METAL ? .34 : .58);
+            }
+            if (surfaceId == MAT_SNOW_SAND) gain *= 1.30;
             grad += sign(p) * edge * dh * (1.45 * gain);
             ao *= 1.0 - min(0.12, dot(edge, max(-dh, vec2(0.0))) * (0.49 * gain));
         }
@@ -125,13 +139,15 @@ PBRMaterial decodeMaterial(
             float bevel = 0.0;
             #if BLOCK_RELIEF > 0
                 // Block entities supply a zero alpha sentinel. Require a valid tile.
-                if (matId == MAT_DEFAULT && center.a >= 0.999 && bounds.z - bounds.x < 0.999) {
+                bool reliefMaterial = matId == MAT_DEFAULT || matId == MAT_POLISHED ||
+                                      matId == MAT_METAL || matId == MAT_SNOW_SAND;
+                if (reliefMaterial && center.a >= 0.999 && bounds.z - bounds.x < 0.999) {
                     float footprint = max(length(dx * atlasSize), length(dy * atlasSize));
                     bevel = float(BLOCK_RELIEF) * (1.0 - smoothstep(0.20, 0.90, footprint))
                           * (1.0 - smoothstep(5.0, 13.0, viewDist));
                 }
             #endif
-            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul, dx, dy, bounds, center, bevel, mat.ao);
+            mat.tangentNormal = computeAutoMicroNormal(albedoTex, uv, atlasSize, bumpMul, dx, dy, bounds, center, bevel, matId, mat.ao);
         #endif
     }
 

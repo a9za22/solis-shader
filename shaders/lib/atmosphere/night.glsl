@@ -25,20 +25,38 @@ bool isAuroraNight(uint seed) {
     #endif
 }
 
-// Great-circle path in world space. The wake narrows and cools as it fades.
-vec3 shootingStar(vec3 d, uint seed, float seconds) {
-    #if METEORS == 0
-        return vec3(0.);
+// All pixels of a fullscreen draw share one sidereal frame and meteor.
+// Only the deferred sky has this vertex path. Other passes use the same
+// equations directly (no extra vertex work for translucent geometry).
+#if defined(AMBER_SKY_VERTEX) || defined(AMBER_SKY_FRAGMENT)
+    #ifdef AMBER_SKY_VERTEX
+        #define NIGHT_IO out
     #else
+        #define NIGHT_IO in
+    #endif
+    flat NIGHT_IO uint skyKey;
+    flat NIGHT_IO vec4 spinAndTint;
+    flat NIGHT_IO vec4 poleAndFold;
+    flat NIGHT_IO vec4 meteorOrigin;
+    flat NIGHT_IO vec3 meteorHead;
+    flat NIGHT_IO vec3 meteorAlong;
+    flat NIGHT_IO vec3 meteorNormal;
+    #undef NIGHT_IO
+#endif
+
+#ifndef AMBER_SKY_FRAGMENT
+void meteorFrame(uint seed, float seconds, out vec4 base, out vec3 pointNow, out vec3 forwardDir, out vec3 plane) {
+    base = vec4(0.);
+    pointNow = forwardDir = plane = vec3(0.);
+    #if METEORS > 0
         float slot = METEORS == 2 ? 7.5 : 15.0;
         uint eventSeed = seed + uint(floor(seconds / slot)) * 11u + 901u;
         float t = mod(seconds,slot) - (0.08 + 0.72*skyUnit(skyMix(eventSeed))) * slot;
-        if (t < 0.0 || t > 1.32) return vec3(0.);
+        if (t < 0.0 || t > 1.32) return;
         float phi = TAU * skyUnit(skyMix(eventSeed + 1u)) - 2.46;
         float altitude = 0.66 + 0.55 * skyUnit(skyMix(eventSeed + 2u));
         vec3 horizon = vec3(-sin(phi),0.0,cos(phi));
         vec3 origin = horizon*cos(altitude) + vec3(0.,sin(altitude),0.);
-        if (dot(origin,d) < 0.68) return vec3(0.);
         vec3 lateral = vec3(cos(phi),0.,sin(phi));
         float handed = skyUnit(skyMix(eventSeed + 3u)) < .5 ? -1.0 : 1.0;
         float angle = .42 + .55*skyUnit(skyMix(eventSeed + 4u));
@@ -46,9 +64,43 @@ vec3 shootingStar(vec3 d, uint seed, float seconds) {
         float pos = t*.57;
         vec3 head = origin*cos(pos) + tangent*sin(pos);
         vec3 along = tangent*cos(pos) - origin*sin(pos);
+        base = vec4(origin,t);
+        pointNow = head;
+        forwardDir = along;
+        plane = cross(origin,tangent);
+    #endif
+}
+#endif
+
+#ifdef AMBER_SKY_VERTEX
+void initNight(float seconds) {
+    uint seed = skyMix(uint(worldDay)+1u);
+    skyKey = seed;
+    float angle = (skyUnit(seed)-.41)*TAU + (float(worldTime)-18000.)*.000045;
+    float v = skyUnit(skyMix(seed+7u));
+    spinAndTint = vec4(cos(angle),sin(angle),v,skyUnit(skyMix(seed+4u)));
+    poleAndFold = vec4(normalize(vec3(.35,.34+.27*v,-.82)),skyUnit(skyMix(seed+21u)));
+    meteorFrame(seed,seconds,meteorOrigin,meteorHead,meteorAlong,meteorNormal);
+}
+#else
+vec3 shootingStar(vec3 d, uint seed, float seconds) {
+    #if METEORS == 0
+        return vec3(0.);
+    #else
+        #ifdef AMBER_SKY_FRAGMENT
+            vec4 base = meteorOrigin;
+            vec3 head = meteorHead, along = meteorAlong, plane = meteorNormal;
+        #else
+            vec4 base;
+            vec3 head, along, plane;
+            meteorFrame(seed,seconds,base,head,along,plane);
+        #endif
+        float t = base.w;
+        if (t <= 0. || dot(base.xyz,d) < .68) return vec3(0.);
+        float pos = t*.57;
         float back = -dot(d,along);
         if (back < -.018 || back > .245) return vec3(0.);
-        float across = dot(d,cross(origin,tangent));
+        float across = dot(d,plane);
         float width = mix(1200.,2100.,smoothstep(0.,.22,back));
         float trail = exp2(-max(back,0.)*19.) * smoothstep(-.001, .003, back)
                     * (1.-smoothstep(.16,.24,back)) * (1.-smoothstep(pos, pos+.009, back));
@@ -74,7 +126,11 @@ vec3 polarCurtain(vec3 d, uint seed, float seconds) {
     vec2 v = textureLod(colortex9,vec2((a+.13+.036*sin(t+x*4.))/TAU+.5,
                          clamp(h*.87+.015*sin(t+x*5.),.001,.999)),0.).ba;
     c = c*c + v*v*.24;
-    float hue = skyUnit(skyMix(seed + 4u));
+    #ifdef AMBER_SKY_FRAGMENT
+        float hue = spinAndTint.w;
+    #else
+        float hue = skyUnit(skyMix(seed + 4u));
+    #endif
     vec3 green = mix(vec3(.042,.90,.39),vec3(.04,.87,.84),hue);
     vec3 violet = mix(vec3(.56,.105,.62),vec3(.39,.14,.88),hue);
     float flutter = .88 + .12*sin(x*17.+t*1.9+3.0*sway);
@@ -83,8 +139,13 @@ vec3 polarCurtain(vec3 d, uint seed, float seconds) {
 }
 
 vec3 galacticBand(vec3 dir, uint seed, inout float star) {
-    float variation=skyUnit(skyMix(seed+7u));
-    vec3 pole=normalize(vec3(.35,.34+.27*variation,-.82));
+    #ifdef AMBER_SKY_FRAGMENT
+        float variation=spinAndTint.z, fold=poleAndFold.w;
+        vec3 pole=poleAndFold.xyz;
+    #else
+        float variation=skyUnit(skyMix(seed+7u)), fold=skyUnit(skyMix(seed+21u));
+        vec3 pole=normalize(vec3(.35,.34+.27*variation,-.82));
+    #endif
     float z=dot(dir,pole);
     if (abs(z)>.695) return vec3(0.);
     vec3 side=normalize(cross(pole,vec3(0,1,0)));
@@ -92,7 +153,6 @@ vec3 galacticBand(vec3 dir, uint seed, inout float star) {
     float lat=asin(clamp(z,-1.,1.));
     float lon=atan(dot(dir,apex),dot(dir,side));
     float heading=lon + 2.52 + .98*(variation-.5);
-    float fold=skyUnit(skyMix(seed+21u));
     lat += .034*(fold-.5)*sin(5.*heading+fold*TAU);
     if ((seed & 8u) != 0u) heading = -heading;
     vec2 uv=vec2(heading/TAU,lat/1.6)+.5;
@@ -114,4 +174,5 @@ vec3 galacticBand(vec3 dir, uint seed, inout float star) {
     star*=1.+band;
     return (palette*density*1.06 + vec3(.72,.85,1.)*pin*1.33) * (1.-smoothstep(.52,.69,abs(z)));
 }
+#endif
 #endif

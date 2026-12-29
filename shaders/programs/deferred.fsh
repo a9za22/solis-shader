@@ -1,6 +1,9 @@
 #include "/lib/settings.glsl"
 #include "/lib/common/math.glsl"
 #include "/lib/common/space.glsl"
+#ifdef DIMENSION_OVERWORLD
+#define AMBER_SKY_FRAGMENT
+#endif
 #define AMBER_GALACTIC_SKY
 #include "/lib/atmosphere/sky_overworld.glsl"
 #include "/lib/atmosphere/nether_env.glsl"

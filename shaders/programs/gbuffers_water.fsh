@@ -69,6 +69,33 @@ float solisGlintVisibility(vec3 p, vec3 lightDir) {
 }
 #endif
 
+#if defined(DIMENSION_OVERWORLD) && VOLUMETRIC_CLOUDS > 0
+uniform sampler2D colortex6;
+uniform mat4 gbufferPreviousModelView;
+uniform mat4 gbufferPreviousProjection;
+uniform vec3 previousCameraPosition;
+
+// Read cloud transmission along the reflected direction. Use the weather
+// field beyond the screen and at disocclusions, never a terrain history texel.
+float reflectedCloudAccess(vec3 ray) {
+    float range = max(792.0 - cameraPosition.y,0.) / max(ray.y,0.045);
+    vec2 xz = cameraPosition.xz * 1.45 + ray.xz * range + vec2(8.5,-3.4)*frameTimeCounter;
+    float weather = textureLod(colortex11,xz*0.000076,0.).r;
+    float fallback = 1. - .66*smoothstep(.43,.84,weather)
+                        * (1.-smoothstep(480.,1100.,cameraPosition.y));
+    vec4 clip = gbufferPreviousProjection * vec4(mat3(gbufferPreviousModelView)*ray,0.);
+    if (clip.w <= .001 || frameCounter <= 4 || distance(cameraPosition,previousCameraPosition)>=32.)
+        return fallback;
+    vec2 q = clip.xy/clip.w*.5+.5;
+    vec2 border = min(q,1.-q);
+    float edge = smoothstep(.004,.08,min(border.x,border.y));
+    if (edge <= 0.) return fallback;
+    float through = textureLod(colortex6,q,0.).a;
+    if (!(through >= 0. && through <= 1.)) return fallback;
+    return mix(fallback,through,edge);
+}
+#endif
+
 // Atmosphere must see the light at the visible surface, not at the
 // opaque terrain behind it. On open water that can be a dark seabed.
 /* RENDERTARGETS: 0,4 */
@@ -215,6 +242,18 @@ void main() {
             vec3 skyRefl = vec3(0.06, 0.04, 0.14);
         #else
             vec3 skyRefl = evaluateOverworldSky(vec3(R.x, max(R.y, 0.02), R.z), sunDir, moonDir, rainStrength, frameTimeCounter, false);
+            // Reflect the same animated sky using the actual wave normal.
+            // This enters the sky side of SSR only. Shore hits replace it.
+            if (sunDir.y < .08 && R.y > 0. && vLmCoord.y > .01) {
+                float visibility = nightVisibility(1.-smoothstep(-.10,.08,sunDir.y),rainStrength,dot(R,moonDir));
+                if (visibility > .01) {
+                    float access = smoothstep(.08,.84,vLmCoord.y);
+                    #if defined(DIMENSION_OVERWORLD) && VOLUMETRIC_CLOUDS > 0
+                        access *= reflectedCloudAccess(R);
+                    #endif
+                    skyRefl += access * evaluateStars(R,visibility,frameTimeCounter);
+                }
+            }
             // Water reflects the upper hemisphere. Avoid a uniformly peach mirror at grazing angles.
             float twilight = 1.0 - smoothstep(0.04,0.45,abs(sunDir.y));
             skyRefl *= vLmCoord.y * (0.18 + 0.82 * vLmCoord.y)

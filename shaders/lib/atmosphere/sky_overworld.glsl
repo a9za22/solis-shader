@@ -128,10 +128,15 @@ vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
 
     vec3 dir = safeNormalize(rayDir);
     #ifdef AMBER_GALACTIC_SKY
+        #ifdef AMBER_SKY_FRAGMENT
+        uint nightSeed = skyKey;
+        dir.xz = mat2(spinAndTint.x,-spinAndTint.y,spinAndTint.y,spinAndTint.x) * dir.xz;
+        #else
         uint nightSeed = skyMix(uint(worldDay)+1u);
         // Slow sidereal turn tied to the world clock, independent of reloads.
         float angle = (skyUnit(nightSeed)-.41)*TAU + (float(worldTime)-18000.)*.000045;
         dir.xz = rot2D(angle) * dir.xz;
+        #endif
     #else
         dir.xz = rot2D(time * 0.0015) * dir.xz;
     #endif
@@ -189,6 +194,21 @@ vec3 evaluateStars(vec3 rayDir, float nightWeight, float time) {
 }
 
 // Vivid Physical Overworld Sky Dome (Deep Azure Zenith -> Luminous Warm Horizon)
+// Shared by the sky and the water lobe. The solar and lunar discs are
+// excluded from the latter because the wave glint already models them.
+float nightVisibility(float nightWeight, float rain, float cosMoon) {
+    float starMask = nightWeight * (1.0 - rain);
+    #ifdef AMBER_GALACTIC_SKY
+        // Leave the world-day rollover inside a fully darkened star mask.
+        starMask *= smoothstep(11900.,13200.,float(worldTime))
+                  * (1.0-smoothstep(22800.,23800.,float(worldTime)));
+    #endif
+    #if SOLIS_RADIANCE > 0
+        starMask *= 1.0 - 0.98*smoothstep(0.90,0.9997,cosMoon);
+    #endif
+    return starMask;
+}
+
 vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, float time, bool includeCelestial) {
     vec3 rd = safeNormalize(rayDir);
     float up = max(rd.y, 0.002);
@@ -288,15 +308,7 @@ vec3 evaluateOverworldSky(vec3 rayDir, vec3 sunDir, vec3 moonDir, float rain, fl
     sky = mix(sky, stormSky, rain * 0.82);
 
     if (includeCelestial) {
-        float starMask = nightWeight * (1.0 - rain);
-        #ifdef AMBER_GALACTIC_SKY
-            // Leave the world-day rollover inside a fully darkened star mask.
-            starMask *= smoothstep(11900.,13200.,float(worldTime))
-                      * (1.0-smoothstep(22800.,23800.,float(worldTime)));
-        #endif
-        #if SOLIS_RADIANCE > 0
-            starMask *= 1.0 - 0.98*smoothstep(0.90,0.9997,cosMoon);
-        #endif
+        float starMask = nightVisibility(nightWeight,rain,cosMoon);
         sky += evaluateStars(rd, starMask, time);
 
         // Small angular cores with separate atmospheric aureoles. Chord
