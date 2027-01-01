@@ -22,6 +22,24 @@
 #define MC_BLOCK_EMIT_REDSTONE  10045
 #define MC_BLOCK_EMIT_MYSTIC    10046
 
+#define MC_BLOCK_PLANKS        10050
+#define MC_BLOCK_BARK          10051
+#define MC_BLOCK_MASONRY       10052
+#define MC_BLOCK_RUBBLE        10053
+#define MC_BLOCK_WOOL          10054
+#define MC_BLOCK_INLAY         10055
+#define MC_BLOCK_JOINERY       10056
+
+#define MC_BLOCK_EARTH             10057
+#define MC_BLOCK_CERAMIC           10058
+#define MC_BLOCK_MECHANISM         10059
+#define MC_BLOCK_BOTANICAL         10060
+#define MC_BLOCK_PATINA            10061
+#define MC_BLOCK_CRYSTAL           10062
+#define MC_BLOCK_GEL               10063
+#define MC_BLOCK_CARVING           10064
+#define MC_BLOCK_FINE              10065
+
 // Compact 8-bit Material IDs stored in colortex4.b (value / 255.0)
 const int MAT_DEFAULT       = 0;
 const int MAT_WATER         = 1;
@@ -42,8 +60,14 @@ const int MAT_EMIT_REDSTONE = 15;
 const int MAT_EMIT_MYSTIC   = 16;
 const int MAT_ENTITY        = 20;
 const int MAT_HAND          = 21;
+const int MAT_PARTICLE      = 22;
+
+const int MAT_GEL           = 23;
 
 int classifyBlockId(int rawId) {
+    #if BLOCK_RELIEF > 0 && AUTO_PBR == 1
+        if (rawId == MC_BLOCK_GEL) return MAT_GEL;
+    #endif
     if (rawId == MC_BLOCK_WATER)         return MAT_WATER;
     if (rawId == MC_BLOCK_ICE)           return MAT_ICE;
     if (rawId == MC_BLOCK_GLASS)         return MAT_GLASS;
@@ -61,6 +85,38 @@ int classifyBlockId(int rawId) {
     if (rawId == MC_BLOCK_EMIT_REDSTONE) return MAT_EMIT_REDSTONE;
     if (rawId == MC_BLOCK_EMIT_MYSTIC)   return MAT_EMIT_MYSTIC;
     return MAT_DEFAULT;
+}
+
+// Relief classes are local shading inputs on terrain and block models.
+// The G-buffer keeps its original material encoding.
+const int SURFACE_PLANKS    = 32;
+const int SURFACE_BARK      = 33;
+const int SURFACE_MASONRY   = 34;
+const int SURFACE_RUBBLE    = 35;
+const int SURFACE_WOOL      = 36;
+const int SURFACE_INLAY     = 37;
+const int SURFACE_JOINERY   = 38;
+
+const int SURFACE_EARTH       = 39;
+const int SURFACE_CERAMIC     = 40;
+const int SURFACE_MECHANISM   = 41;
+const int SURFACE_BOTANICAL   = 42;
+const int SURFACE_PATINA      = 43;
+const int SURFACE_CRYSTAL     = 44;
+const int SURFACE_GEL         = 45;
+const int SURFACE_CARVING     = 46;
+const int SURFACE_FINE        = 47;
+
+int classifyTerrainId(int rawId) {
+    #if BLOCK_RELIEF > 0 && AUTO_PBR == 1
+        if (rawId >= MC_BLOCK_PLANKS && rawId <= MC_BLOCK_FINE)
+            return SURFACE_PLANKS + (rawId - MC_BLOCK_PLANKS);
+    #endif
+    return classifyBlockId(rawId);
+}
+
+bool isReliefSurface(int id) {
+    return id >= SURFACE_PLANKS && id <= SURFACE_FINE;
 }
 
 float encodeMatId(int matId) {

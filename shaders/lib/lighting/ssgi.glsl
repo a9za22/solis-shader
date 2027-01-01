@@ -21,7 +21,7 @@ vec3 cosineSampleHemisphere(vec2 u) {
     return vec3(r * cos(theta), r * sin(theta), sqrt(max(1.0 - u.x, 0.0)));
 }
 
-// Ultra-Fast Screen-Space Linear SSGI (0 mat4*vec4 in inner loop -> ~4x faster, TAA-converged!)
+// Diffuse screen-space lighting. Keep the nearest valid hit in each ray.
 vec3 computeSSGI(
     sampler2D litTex,
     sampler2D depthTex,
@@ -59,31 +59,32 @@ vec3 computeSSGI(
             vec3 endScr = viewToScreen(startView + rayDirView * rayDist, proj);
             vec3 deltaScr = endScr - startScr;
 
+            // Submit the independent depth samples first. Keep the first valid
+            // front-to-back intersection, terminating at the same screen boundaries.
+            float chosen = 2.0;
+            float first = 1.0 / float(marchSteps);
+            vec3 q0 = startScr + deltaScr * (first*first);
+            if (q0.x <= 0.005 || q0.x >= 0.995 || q0.y <= 0.005 || q0.y >= 0.995 || q0.z >= 0.9995 || q0.z <= 0.0) continue;
             for (int s=1; s<=marchSteps; ++s) {
-                float t = float(s) / float(marchSteps);
-                vec3 scr = startScr + deltaScr * (t * t);
-                if (scr.x <= 0.005 || scr.x >= 0.995 || scr.y <= 0.005 || scr.y >= 0.995 || scr.z >= 0.9995 || scr.z <= 0.0) {
-                    break;
-                }
+                float f = float(s) / float(marchSteps);
+                vec3 q = startScr + deltaScr * (f*f);
+                float z = textureLod(depthTex, q.xy, 0.0).r;
+                float gap = fastViewZ(z,proj) - fastViewZ(q.z,proj);
+                bool hit = z < 0.9999 && z >= 0.565 && gap > 0.02 && gap < 1.8;
+                chosen = min(chosen,hit ? f : 2.0);
+            }
+            if (chosen <= 1.0) {
+                float t = chosen;
+                vec3 scr = startScr + deltaScr * (t*t);
+                if (scr.x <= 0.005 || scr.x >= 0.995 || scr.y <= 0.005 || scr.y >= 0.995 || scr.z >= 0.9995 || scr.z <= 0.0) continue;
+                vec3 sampleCol = textureLod(litTex, scr.xy, 0.0).rgb;
+                float luma = luminance(sampleCol);
+                if (luma > 4.5) sampleCol *= 4.5 / luma;
 
-                float d = textureLod(depthTex, scr.xy, 0.0).r;
-                if (d >= 0.9999 || d < 0.565) continue;
-
-                float rayZ = fastViewZ(scr.z, proj);
-                float sceneZ = fastViewZ(d, proj);
-                float diff = sceneZ - rayZ;
-
-                if (diff > 0.02 && diff < 1.8) {
-                    vec3 sampleCol = textureLod(litTex, scr.xy, 0.0).rgb;
-                    float luma = luminance(sampleCol);
-                    if (luma > 4.5) sampleCol *= 4.5 / luma;
-
-                    vec2 border = min(scr.xy, 1.0 - scr.xy);
-                    float edgeFade = smoothstep(0.0, 0.08, min(border.x, border.y));
-                    float distAtten = 1.0 / (1.0 + 0.16 * (t * rayDist) * (t * rayDist));
-                    giSum += sampleCol * (edgeFade * distAtten);
-                    break;
-                }
+                vec2 border = min(scr.xy, 1.0 - scr.xy);
+                float edgeFade = smoothstep(0.0, 0.08, min(border.x, border.y));
+                float distAtten = 1.0 / (1.0 + 0.16 * (t * rayDist) * (t * rayDist));
+                giSum += sampleCol * (edgeFade * distAtten);
             }
         }
 

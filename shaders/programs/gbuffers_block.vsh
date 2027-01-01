@@ -14,6 +14,7 @@ out vec2 vTexCoord;
 out vec2 vLmCoord;
 out vec4 vColor;
 out mat3 vTBNWorld;
+out vec3 vBlockViewPos;
 
 void main() {
     vTexCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
@@ -33,7 +34,9 @@ void main() {
     vec3 Bworld = safeNormalize(cross(Nworld, Tworld)) * handedness;
     vTBNWorld = mat3(Tworld, Bworld, Nworld);
 
-    vec4 clipPos = gl_ProjectionMatrix * (gl_ModelViewMatrix * gl_Vertex);
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+    vBlockViewPos = viewPos.xyz;
+    vec4 clipPos = gl_ProjectionMatrix * viewPos;
     #if TAA_ENABLED == 1
         clipPos.xy += getTaaJitterNdc(frameCounter, vec2(viewWidth, viewHeight)) * clipPos.w;
     #endif

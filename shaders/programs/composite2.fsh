@@ -19,11 +19,17 @@ uniform int frameCounter;
 
 in vec2 vTexCoord;
 
-/* RENDERTARGETS: 5 */
-// Bloom reads the just-resolved RGBA16F history. Avoid a duplicate full-resolution HDR write.
+/* RENDERTARGETS: 5,6 */
+// Resolve TAA and preserve the original half-float cloud history in the same pass.
 layout(location = 0) out vec4 outHistory;
 
+uniform sampler2D colortex6;
+layout(location = 1) out vec4 outCloudHistory;
+
 void main() {
+    // Publish the cloud history with the resolve. One exact read per
+    // fragment also preserves the negative disocclusion sentinel.
+    outCloudHistory = texelFetch(colortex6,ivec2(gl_FragCoord.xy),0);
     float entityHandFlag = texture(colortex4, vTexCoord).a;
     vec3 resolved = computeTAA(
         colortex0, colortex5, depthtex0,

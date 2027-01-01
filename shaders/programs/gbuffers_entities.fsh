@@ -9,6 +9,9 @@ uniform sampler2D normals;
 uniform sampler2D specular;
 uniform vec4 entityColor;
 uniform int entityId;
+uniform int blockEntityId;
+in vec3 vEntityViewPos;
+#include "/lib/materials/model_relief.glsl"
 uniform float alphaTestRef;
 
 in vec2 vTexCoord;
@@ -71,6 +74,9 @@ void detectEntityAutoPBR(vec3 colSrgb, int entId, out float smoothness, out floa
 }
 
 void main() {
+    #if AUTO_PBR == 1 && BLOCK_RELIEF > 0
+        vec2 headDx=dFdx(vTexCoord), headDy=dFdy(vTexCoord);
+    #endif
     vec4 texCol = texture(gtexture, vTexCoord) * vColor;
     float cutoff = max(alphaTestRef, 0.1);
     if (texCol.a < cutoff) discard;
@@ -106,8 +112,17 @@ void main() {
     } else {
         #if AUTO_PBR == 1
             detectEntityAutoPBR(albedoSrgb, entityId, smoothness, f0);
-            // Keep clean geometric normal on entities/armor (avoids Sobel reading black UV island borders!)
-            pertN = geoN;
+            // With Iris some placed heads use the entity program. Match
+            // the block-entity ID as well, so mobs and worn skins stay intact.
+            #if BLOCK_RELIEF > 0
+                if (blockEntityId == MC_BLOCK_CARVING && entityId == 0
+                    && dot(vEntityViewPos,vEntityViewPos) < 169.) {
+                    vec2 sz = vec2(textureSize(gtexture,0));
+                    vec2 slope = modelReliefSlope(vTexCoord*sz,headDx*sz,headDy*sz,
+                                                  length(vEntityViewPos),SURFACE_CARVING,luminance(texCol.rgb));
+                    pertN = safeNormalize(vTBNWorld * safeNormalize(vec3(slope,1.)));
+                }
+            #endif
         #endif
     }
 

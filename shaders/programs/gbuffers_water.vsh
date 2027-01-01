@@ -26,7 +26,12 @@ void main() {
     vTexCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     vLmCoord  = normalizeLightmap((gl_TextureMatrix[1] * gl_MultiTexCoord1).xy);
     vColor    = gl_Color;
-    vMatId    = classifyBlockId(int(mc_Entity.x + 0.5));
+    int rawId = int(mc_Entity.x + 0.5);
+    vMatId = classifyBlockId(rawId);
+    #if AUTO_PBR == 1 && BLOCK_RELIEF > 0
+        // Sodium can submit fine wires to the translucent terrain pass.
+        if (rawId == MC_BLOCK_MECHANISM) vMatId = SURFACE_MECHANISM;
+    #endif
 
     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
     vec4 feetPos = gbufferModelViewInverse * viewPos;

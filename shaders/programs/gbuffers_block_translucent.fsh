@@ -13,6 +13,10 @@
 // Ensures banners, beds, chests, shulkers, signs & translucent BE layers write HDR colortex0!
 // =============================================================================
 
+#include "/lib/materials/model_relief.glsl"
+#include "/lib/materials/pbr.glsl"
+uniform sampler2D normals;
+uniform sampler2D specular;
 uniform sampler2D gtexture;
 uniform sampler2D shadowtex0;
 uniform sampler2D shadowtex1;
@@ -42,6 +46,10 @@ in vec3 vGeoNormalWorld;
 layout(location = 0) out vec4 outColor;
 
 void main() {
+    #if (AUTO_PBR == 1 && BLOCK_RELIEF > 0) || LABPBR_ENABLED == 1
+        vec2 surfaceDx = dFdx(vTexCoord), surfaceDy = dFdy(vTexCoord);
+        vec3 faceDx = dFdx(vFeetPos), faceDy = dFdy(vFeetPos);
+    #endif
     vec4 texCol = texture(gtexture, vTexCoord) * vColor;
     if (texCol.a < (OVERLAY_GUARD == 1 ? 0.001 : 0.01)) discard;
 
@@ -50,6 +58,34 @@ void main() {
 
     vec3 N = safeNormalize(vGeoNormalWorld);
     vec3 V = safeNormalize(-vFeetPos);
+    #if (AUTO_PBR == 1 && BLOCK_RELIEF > 0) || LABPBR_ENABLED == 1
+        // No relief on the clear centre of a pane, the fluid interface or
+        // unclassified translucent overlays. Preserve every alpha value.
+        if (blockEntityId > 0 && texCol.a >= .08) {
+            bool externalData = false;
+            #if LABPBR_ENABLED == 1
+                vec4 modelN = textureGrad(normals,vTexCoord,surfaceDx,surfaceDy);
+                vec4 modelS = textureGrad(specular,vTexCoord,surfaceDx,surfaceDy);
+                externalData = hasExternalLabPBR(modelN,modelS);
+                // A specular-only map can have a black or flat filler in the
+                // normal atlas. Decode only a true, non-neutral XY normal.
+                if (externalData && dot(modelN.xy,modelN.xy) > .001 &&
+                    dot(abs(modelN.xy-.5),vec2(1.)) > .02) {
+                    vec2 xy = modelN.xy*2.-1.;
+                    vec3 mapped = vec3(xy,sqrt(max(1.-dot(xy,xy),0.)));
+                    N = solisFaceNormal(N,mapped,surfaceDx,surfaceDy,faceDx,faceDy);
+                }
+            #endif
+            #if AUTO_PBR == 1 && BLOCK_RELIEF > 0
+            if (!externalData && dot(vFeetPos,vFeetPos)<169.) {
+                vec2 size = vec2(textureSize(gtexture,0));
+                vec2 slope = modelReliefSlope(vTexCoord*size,surfaceDx*size,surfaceDy*size,
+                                              length(vFeetPos),classifyTerrainId(blockEntityId),luminance(texCol.rgb));
+                N = solisFaceNormal(N,vec3(slope,1.),surfaceDx,surfaceDy,faceDx,faceDy);
+            }
+            #endif
+        }
+    #endif
     if (dot(N, V) < 0.0) N = -N;
 
     float emission = 0.0;

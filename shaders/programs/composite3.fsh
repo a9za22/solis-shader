@@ -7,10 +7,15 @@ uniform float viewHeight;
 
 in vec2 vTexCoord;
 
-/* RENDERTARGETS: 8 */
+/* RENDERTARGETS: 8,5 */
 layout(location = 0) out vec4 outBloom;
 
+layout(location = 1) out vec4 outHistory;
+
 void main() {
+    // The prefilter already reads this resolve. Preserve the exact centre
+    // texel on the other side of buffer 5, even if bloom is disabled.
+    outHistory = texelFetch(colortex5,ivec2(gl_FragCoord.xy),0);
     #if BLOOM_ENABLED == 0
         outBloom = vec4(0.0);
     #else

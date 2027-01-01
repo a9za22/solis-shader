@@ -6,7 +6,7 @@
 #include "/lib/common/noise.glsl"
 #include "/lib/common/space.glsl"
 
-// Fast Ground-Truth Horizon-Based AO (fastAcos + 64m cull -> ~2.2x faster ALU!)
+// Horizon-based ambient occlusion. Sample both sides of each slice together.
 float computeGTAO(
     sampler2D depthTex,
     vec2 uv,
@@ -60,31 +60,28 @@ float computeGTAO(
                 vec2 offset = dir * (frac * screenRadius);
 
                 vec2 uv1 = uv + offset;
-                if (uv1.x > 0.001 && uv1.x < 0.999 && uv1.y > 0.001 && uv1.y < 0.999) {
-                    float d1 = textureLod(depthTex, uv1, 0.0).r;
-                    if (d1 < 0.9999) {
-                        vec4 q = viewOrigin + direction * frac + projInv[2] * (d1 * 2.0 - 1.0);
-                        vec3 samplePos = q.xyz / max(q.w,1e-6);
-                        vec3 diff = samplePos - viewPos;
-                        float lenSq = dot(diff, diff);
-                        float invLen = inversesqrt(max(lenSq, 1e-6));
-                        float falloff = saturate(1.0 - (lenSq * invLen) * invMaxRad);
-                        h1 = max(h1, mix(-1.0, dot(diff, V) * invLen, falloff));
-                    }
-                }
-
+                float d1 = textureLod(depthTex, uv1, 0.0).r;
                 vec2 uv2 = uv - offset;
-                if (uv2.x > 0.001 && uv2.x < 0.999 && uv2.y > 0.001 && uv2.y < 0.999) {
-                    float d2 = textureLod(depthTex, uv2, 0.0).r;
-                    if (d2 < 0.9999) {
-                        vec4 q = viewOrigin - direction * frac + projInv[2] * (d2 * 2.0 - 1.0);
-                        vec3 samplePos = q.xyz / max(q.w,1e-6);
-                        vec3 diff = samplePos - viewPos;
-                        float lenSq = dot(diff, diff);
-                        float invLen = inversesqrt(max(lenSq, 1e-6));
-                        float falloff = saturate(1.0 - (lenSq * invLen) * invMaxRad);
-                        h2 = max(h2, mix(-1.0, dot(diff, V) * invLen, falloff));
-                    }
+                float d2 = textureLod(depthTex, uv2, 0.0).r;
+                {
+                    vec4 q = viewOrigin + direction * frac + projInv[2] * (d1 * 2.0 - 1.0);
+                    vec3 samplePos = q.xyz / max(q.w,1e-6);
+                    vec3 diff = samplePos - viewPos;
+                    float lenSq = dot(diff, diff);
+                    float invLen = inversesqrt(max(lenSq, 1e-6));
+                    float falloff = saturate(1.0 - (lenSq * invLen) * invMaxRad);
+                    float horizon = mix(-1.0, dot(diff, V) * invLen, falloff);
+                    h1 = max(h1, (uv1.x > 0.001 && uv1.x < 0.999 && uv1.y > 0.001 && uv1.y < 0.999 && d1 < 0.9999) ? horizon : -1.0);
+                }
+                {
+                    vec4 q = viewOrigin - direction * frac + projInv[2] * (d2 * 2.0 - 1.0);
+                    vec3 samplePos = q.xyz / max(q.w,1e-6);
+                    vec3 diff = samplePos - viewPos;
+                    float lenSq = dot(diff, diff);
+                    float invLen = inversesqrt(max(lenSq, 1e-6));
+                    float falloff = saturate(1.0 - (lenSq * invLen) * invMaxRad);
+                    float horizon = mix(-1.0, dot(diff, V) * invLen, falloff);
+                    h2 = max(h2, (uv2.x > 0.001 && uv2.x < 0.999 && uv2.y > 0.001 && uv2.y < 0.999 && d2 < 0.9999) ? horizon : -1.0);
                 }
             }
 

@@ -22,9 +22,11 @@ uniform int isEyeInWater;
 in vec2 vTexCoord;
 
 #include "/programs/cloud_ray.glsl"
-/* RENDERTARGETS: 8 */
+/* RENDERTARGETS: 7 */
 layout(location = 0) out vec4 outBatch;
-// Use the idle bloom target. Only the packed rectangle is read, before bloom resets it.
+// Water has consumed the opaque snapshot. Reuse its RGBA16F buffer pair
+// for the packed cloud samples, so both transient pairs end on their initial side.
+// No frame history depends on either the cloud batch or the bloom scratch.
 void main() {
 #if CLOUD_BATCH == 1 && VOLUMETRIC_CLOUDS > 0
     if (isEyeInWater == 1 || frameCounter <= 4) discard;

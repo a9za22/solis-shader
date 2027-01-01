@@ -33,7 +33,7 @@ void main() {
     vTileHalfSize = abs(vTexCoord - mc_midTexCoord);
     vLmCoord     = normalizeLightmap((gl_TextureMatrix[1] * gl_MultiTexCoord1).xy);
     vColor       = gl_Color;
-    vMatId       = classifyBlockId(int(mc_Entity.x + 0.5));
+    vMatId       = classifyTerrainId(int(mc_Entity.x + 0.5));
 
     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
     vec4 feetPos = gbufferModelViewInverse * viewPos;

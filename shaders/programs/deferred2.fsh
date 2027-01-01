@@ -7,7 +7,9 @@
 #include "/lib/atmosphere/nether_env.glsl"
 #include "/lib/atmosphere/end_sky.glsl"
 #include "/lib/lighting/brdf.glsl"
+#define SOLIS_OPAQUE_REFL
 #include "/lib/lighting/ssr.glsl"
+#undef SOLIS_OPAQUE_REFL
 #include "/lib/lighting/ssgi.glsl"
 
 uniform sampler2D colortex0;
@@ -65,7 +67,7 @@ void main() {
 
     // 1. Single-Bounce Screen-Space Diffuse Global Illumination (SSGI)
     #if SSGI_ENABLED >= 1
-        if (handFlag < 0.75) {
+        if (handFlag < 0.75 && decodeMatId(col4.b) != MAT_PARTICLE) {
             vec3 gi = computeSSGI(colortex0, depthtex0, viewPos, viewNormal, gbufferProjection, gbufferProjectionInverse, gl_FragCoord.xy, frameCounter);
             lit += albedo * gi * (0.85 * (1.0 - (labF0 >= 0.90 ? 0.85 : 0.0)));
         }
@@ -97,7 +99,8 @@ void main() {
             float dayW = smoothstep(-0.08, 0.22, sunDir.y);
 
             // Drifting cloud-band specular reflection + silvery overcast lift in rain
-            if (R.y > 0.02) {
+            // The cloud mask and the rain boost are both weighted by daylight.
+            if (R.y > 0.02 && dayW > 0.) {
                 vec2 clUV = R.xz / (R.y + 0.32) * 0.14 + vec2(frameTimeCounter * 0.0025, frameTimeCounter * 0.0012);
                 float clMask = smoothstep(0.38, 0.78, texture(colortex11, clUV).r) * smoothstep(0.02, 0.22, R.y);
                 skyEnv = mix(skyEnv, vec3(0.95, 0.97, 1.02) * (0.95 + 0.35 * dayW), clMask * 0.45 * (1.0 - rainStrength * 0.6) * dayW);

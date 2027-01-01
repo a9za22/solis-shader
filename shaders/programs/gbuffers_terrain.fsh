@@ -3,6 +3,7 @@
 #include "/lib/common/encoding.glsl"
 #include "/lib/materials/block_ids.glsl"
 #include "/lib/materials/pbr.glsl"
+#include "/lib/materials/model_relief.glsl"
 #include "/lib/materials/pom.glsl"
 
 uniform sampler2D gtexture;
@@ -70,6 +71,22 @@ void main() {
     }
     PBRMaterial mat = decodeMaterial(gtexture, uv, albedoLin, normalSample, specSample, vMatId, atlasSz, viewDist, uvDx, uvDy, bounds, texCol);
 
+    #if AUTO_PBR == 1 && BLOCK_RELIEF > 0
+        // A one-texel-wide rod or a partial cutout may have no safe
+        // neighbouring texel on this face. Keep its local roll analytic.
+        if (vMatId != MAT_DEFAULT && (bounds.z-bounds.x >= .999 || texCol.a < .999)
+                && viewDist < 13. && texCol.a >= .1) {
+            bool externalData = false;
+            #if LABPBR_ENABLED == 1
+                externalData = hasExternalLabPBR(normalSample,specSample);
+            #endif
+            if (!externalData) {
+                vec2 slope = modelReliefSlope(uv*atlasSz,uvDx*atlasSz,uvDy*atlasSz,
+                                              viewDist,vMatId,luminance(texCol.rgb));
+                mat.tangentNormal = safeNormalize(mat.tangentNormal + vec3(slope,0.));
+            }
+        }
+    #endif
     vec3 geoNormalWorld = safeNormalize(vTBNWorld[2]);
     vec3 perturbedWorld = safeNormalize(vTBNWorld * mat.tangentNormal);
 
@@ -79,8 +96,8 @@ void main() {
         perturbedWorld = safeNormalize(mix(perturbedWorld, vec3(0.0, 1.0, 0.0), 0.65));
     }
 
-    outAlbedoAO = vec4(saturate(albedoSrgb), vanillaAO * mat.ao);
+    outAlbedoAO = vec4(saturate(albedoSrgb * mat.microOcclusion), vanillaAO * mat.ao);
     outNormals  = packNormals(perturbedWorld, geoNormalWorld);
     outPBR      = vec4(mat.smoothness, mat.f0, mat.porosityOrSSS, mat.emission);
-    outMeta     = vec4(vLmCoord.x, vLmCoord.y, encodeMatId(vMatId), 0.0);
+    outMeta     = vec4(vLmCoord.x, vLmCoord.y, encodeMatId(isReliefSurface(vMatId) ? MAT_DEFAULT : vMatId), 0.0);
 }

@@ -14,6 +14,8 @@ in vec2 vTexCoord;
 in vec2 vLmCoord;
 in vec4 vColor;
 in mat3 vTBNWorld;
+in vec3 vBlockViewPos;
+#include "/lib/materials/model_relief.glsl"
 
 /* RENDERTARGETS: 1,2,3,4 */
 layout(location = 0) out vec4 outAlbedoAO;
@@ -35,6 +37,18 @@ void main() {
     vec4 sSample = textureGrad(specular, vTexCoord, dx, dy);
     PBRMaterial mat = decodeMaterial(gtexture, vTexCoord, albedoLin, nSample, sSample, matId, vec2(textureSize(gtexture, 0)), 12.0, dx, dy, vec4(0.0,0.0,1.0,1.0), vec4(0.0));
 
+    #if AUTO_PBR == 1 && BLOCK_RELIEF > 0
+        bool externalData = false;
+        #if LABPBR_ENABLED == 1
+            externalData = hasExternalLabPBR(nSample,sSample);
+        #endif
+        if (!externalData && dot(vBlockViewPos,vBlockViewPos) < 169. && texCol.a > .01) {
+            vec2 size = vec2(textureSize(gtexture,0));
+            vec2 slope = modelReliefSlope(vTexCoord*size,dx*size,dy*size,length(vBlockViewPos),
+                                          classifyTerrainId(blockEntityId),luminance(texCol.rgb));
+            mat.tangentNormal = safeNormalize(mat.tangentNormal + vec3(slope,0.));
+        }
+    #endif
     vec3 geoN = safeNormalize(vTBNWorld[2]);
     vec3 pertN = safeNormalize(vTBNWorld * mat.tangentNormal);
 

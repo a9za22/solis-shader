@@ -7,7 +7,7 @@
 #include "/lib/common/space.glsl"
 
 // =============================================================================
-// Ultra-Fast Screen-Space Linear Raymarch SSR (~6x Faster, 0 mat4*vec4 in loop!)
+// Screen-space reflections. Compare depths before reconstructing view distances.
 // Projects ray ONCE into screen space, steps linearly, compares via 2-op fastViewZ!
 // =============================================================================
 vec4 traceScreenSpaceReflection(
@@ -59,90 +59,127 @@ vec4 traceScreenSpaceReflection(
     vec2 hitUV = vec2(0.0);
     float prevT = 0.0;
     float currT = 0.0;
-    float prevDiff = -1.0;
-    float prevRayZ = startView.z;
+    bool before = true;
     float bankConfidence = 1.0;
 
-    // Smooth non-linear t-schedule; refine BEFORE tight thickness check to eliminate zebra banding!
-    // Fetch neighbouring depths together, then consume in original order.
-    // Only the first in-bounds crossing can contribute. The refinement is unchanged.
-    const int GROUP_SIZE = 4;
-    bool done = false;
-    for (int i = 1; i <= MAX_STEPS; i += GROUP_SIZE) {
-        float times[GROUP_SIZE], depths[GROUP_SIZE];
-        for (int lane = 0; lane < GROUP_SIZE; ++lane) {
-            float fi = (float(i+lane) - 1.0 + 0.15 + jitter * 0.85) / float(MAX_STEPS);
-            float t = fi * (0.28 + 0.72 * fi);
-            times[lane] = t;
-            depths[lane] = textureLod(depthTex, startScr.xy + deltaScr.xy * t, 0.0).r;
-        }
-        for (int lane = 0; lane < GROUP_SIZE; ++lane) {
-            prevT = currT;
-            currT = times[lane];
-            vec3 scr = startScr + deltaScr * currT;
-            if (scr.x <= 0.002 || scr.x >= 0.998 || scr.y <= 0.002 || scr.y >= 0.998 || scr.z >= 0.9995 || scr.z <= 0.0) {
-                done = true;
+    // Find the next eligible crossing before entering the dependent
+    // refinement loop. Neighbouring pixels often cross on different steps.
+    // If the thickness test rejects a crossing, resume on the very next step.
+    #ifdef SOLIS_OPAQUE_REFL
+        const int GROUP_SIZE = 2;
+    #else
+        const int GROUP_SIZE = 4;
+    #endif
+    int i = 1;
+    while (i <= MAX_STEPS) {
+        bool candidate = false;
+        float sceneDepth = 0.0;
+        vec3 scr = vec3(0.0);
+        float rayZ = 0.0;
+        float stepDepthDelta = 0.0;
+        for (; i <= MAX_STEPS; i += GROUP_SIZE) {
+            float times[GROUP_SIZE], depths[GROUP_SIZE];
+            for (int lane = 0; lane < GROUP_SIZE; ++lane) {
+                float fi = (float(i+lane) - 1.0 + 0.15 + jitter * 0.85) / float(MAX_STEPS);
+                float t = fi * (0.28 + 0.72 * fi);
+                times[lane] = t;
+                depths[lane] = textureLod(depthTex, startScr.xy + deltaScr.xy * t, 0.0).r;
+            }
+        #ifndef SOLIS_OPAQUE_REFL
+            // The state crossing a packet boundary depends only on the
+            // last depth test. Mark all crossings and use the first one.
+            vec3 start = startScr + deltaScr * times[0];
+            if (start.x <= .002 || start.x >= .998 || start.y <= .002 || start.y >= .998 ||
+                start.z >= .9995 || start.z <= .0) return vec4(0.);
+            int selected = GROUP_SIZE;
+            float beginT = currT;
+            for (int lane = 0; lane < GROUP_SIZE; ++lane) {
+                vec3 q = startScr + deltaScr * times[lane];
+                float z = depths[lane];
+                bool eligible = length(q.xy-startScr.xy) > depart && z < .9999 && (!skipHandDepth || z >= .565);
+                if (before && eligible && z < q.z && selected==GROUP_SIZE) {
+                    selected=lane;
+                    prevT=beginT;
+                    currT=times[lane];
+                    sceneDepth=z;
+                }
+                beginT=times[lane];
+                before = !eligible || z > q.z;
+            }
+            if (selected < GROUP_SIZE) {
+                candidate = true;
+                before = false;
+                scr = startScr + deltaScr * currT;
+                i += selected+1;
                 break;
             }
-            float rayZ = fastViewZ(scr.z, proj);
-            if (length(scr.xy - startScr.xy) <= depart) {
-                prevRayZ = rayZ;
-                continue;
-            }
-
-            float sceneDepth = depths[lane];
-            if (sceneDepth >= 0.9999 || (skipHandDepth && sceneDepth < 0.565)) {
-                prevDiff = -1.0;
-                prevRayZ = rayZ;
-                continue;
-            }
-
-            float sceneZ = fastViewZ(sceneDepth, proj);
-            float diff   = sceneZ - rayZ; // View Z is negative; sceneZ > rayZ means ray went behind surface
-
-            float stepDepthDelta = abs(rayZ - prevRayZ);
-            float coarseMaxDiff = max(0.85, stepDepthDelta * 2.4 + abs(rayZ) * 0.14);
-            if (prevDiff < 0.0 && diff > 0.0 && diff < coarseMaxDiff) {
-                // 5-step binary refinement in screen space (0 matrix multiplies!)
-                float lo = prevT;
-                float hi = currT;
-                vec2 bestUV = scr.xy;
-                float bestRayZ = rayZ;
-                float refinedDepth = sceneDepth;
-                for (int b = 0; b < 5; b++) {
-                    float mid = 0.5 * (lo + hi);
-                    vec3 mScr = startScr + deltaScr * mid;
-                    float mDepth = textureLod(depthTex, mScr.xy, 0.0).r;
-                    float mRayZ = fastViewZ(mScr.z, proj);
-                    if (mDepth < 0.9999 && (!skipHandDepth || mDepth >= 0.565) &&
-                        (fastViewZ(mDepth, proj) - mRayZ) >= 0.0) {
-                        hi = mid;
-                        bestUV = mScr.xy;
-                        bestRayZ = mRayZ;
-                        refinedDepth = mDepth;
-                    } else {
-                        lo = mid;
-                    }
-                }
-                float refinedDiff = fastViewZ(refinedDepth, proj) - bestRayZ;
-                float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
-                if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&
-                    refinedDiff >= -0.05 && refinedDiff <= fineThickness) {
-                    if (isShoreRay) {
-                        // Reject depth discontinuities gradually. Keep clipped
-                        // rays from painting vertical streaks on distant water.
-                        float slack = max(0.19, abs(bestRayZ)*0.009 + stepDepthDelta*0.08);
-                        bankConfidence = 1.0 - smoothstep(slack, max(fineThickness,slack+0.08), refinedDiff);
-                    }
-                    hit = true;
-                    hitUV = bestUV;
+            currT = times[GROUP_SIZE-1];
+        #else
+            for (int lane = 0; lane < GROUP_SIZE; ++lane) {
+                prevT = currT;
+                currT = times[lane];
+                scr = startScr + deltaScr * currT;
+                if (lane == 0 && (scr.x <= .002 || scr.x >= .998 || scr.y <= .002 || scr.y >= .998 || scr.z >= .9995 || scr.z <= .0))
+                    return vec4(0.);
+                sceneDepth = depths[lane];
+                bool eligible = length(scr.xy - startScr.xy) > depart && sceneDepth < .9999 && (!skipHandDepth || sceneDepth >= .565);
+                // Depth is monotone on a perspective ray. Only reconstruct
+                // absolute view distances at a possible front-to-back crossing.
+                candidate = before && eligible && sceneDepth < scr.z;
+                before = !eligible || sceneDepth > scr.z;
+                if (candidate) {
+                    i += lane+1;
                     break;
                 }
             }
-            prevDiff = diff;
-            prevRayZ = rayZ;
+            if (candidate) break;
+        #endif
         }
-        if (done || hit) break;
+        // The valid screen box is convex. Once the first ray sample is
+        // inside it, only the selected hit and each packet start need a check.
+        if (!candidate || i-1 > MAX_STEPS ||
+            scr.x <= .002 || scr.x >= .998 || scr.y <= .002 || scr.y >= .998 ||
+            scr.z >= .9995 || scr.z <= .0) break;
+        float prevRayZ = (i == 2) ? startView.z : fastViewZ(startScr.z + deltaScr.z * prevT,proj);
+        rayZ = fastViewZ(scr.z,proj);
+        float diff = fastViewZ(sceneDepth,proj) - rayZ;
+        stepDepthDelta = abs(rayZ-prevRayZ);
+        float coarseMaxDiff = max(.85,stepDepthDelta*2.4 + abs(rayZ)*.14);
+        if (diff <= 0. || diff >= coarseMaxDiff) continue;
+        // Refine the same interval in five bisections, then test the local thickness.
+        float lo = prevT;
+        float hi = currT;
+        vec2 bestUV = scr.xy;
+        float bestRayZ = rayZ;
+        float refinedDepth = sceneDepth;
+        for (int b = 0; b < 5; b++) {
+            float mid = 0.5 * (lo + hi);
+            vec3 mScr = startScr + deltaScr * mid;
+            float mDepth = textureLod(depthTex, mScr.xy, 0.0).r;
+            if (mDepth < 0.9999 && (!skipHandDepth || mDepth >= 0.565) &&
+                mDepth <= mScr.z) {
+                hi = mid;
+                bestUV = mScr.xy;
+                bestRayZ = fastViewZ(mScr.z,proj);
+                refinedDepth = mDepth;
+            } else {
+                lo = mid;
+            }
+        }
+        float refinedDiff = fastViewZ(refinedDepth, proj) - bestRayZ;
+        float fineThickness = max(0.18, abs(bestRayZ) * 0.055 + stepDepthDelta * 0.22);
+        if (refinedDepth < 0.9999 && (!skipHandDepth || refinedDepth >= 0.565) &&
+            refinedDiff >= -0.05 && refinedDiff <= fineThickness) {
+            if (isShoreRay) {
+                // Reject depth discontinuities gradually. Keep clipped
+                // rays from painting vertical streaks on distant water.
+                float slack = max(0.19, abs(bestRayZ)*0.009 + stepDepthDelta*0.08);
+                bankConfidence = 1.0 - smoothstep(slack, max(fineThickness,slack+0.08), refinedDiff);
+            }
+            hit = true;
+            hitUV = bestUV;
+            break;
+        }
     }
 
     if (!hit) return vec4(0.0);

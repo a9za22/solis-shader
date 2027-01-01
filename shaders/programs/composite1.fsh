@@ -9,7 +9,7 @@ uniform mat4 gbufferPreviousModelView;
 uniform mat4 gbufferPreviousProjection;
 uniform vec3 previousCameraPosition;
 uniform float frameTime;
-uniform sampler2D colortex8;
+uniform sampler2D colortex7;
 #include "/programs/cloud_ray.glsl"
 /* RENDERTARGETS: 0,6 */
 layout(location = 0) out vec4 outColor;
@@ -88,7 +88,7 @@ void main() {
             vec4 fresh;
             #if CLOUD_BATCH == 1
                 if (activeCloudPx && frameCounter > 4) {
-                    fresh = texelFetch(colortex8, px / 2, 0);
+                    fresh = texelFetch(colortex7, px / 2, 0);
                 } else
             #endif
             {
